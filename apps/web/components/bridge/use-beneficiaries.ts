@@ -10,6 +10,7 @@ import {
   remember,
   remove,
   rename,
+  restore,
   writeBeneficiaries,
 } from "../../lib/beneficiaries";
 
@@ -78,6 +79,8 @@ export function useBeneficiaries() {
       [apply],
     ),
     remove: useCallback((id: string) => apply((cur) => remove(cur, id)), [apply]),
+    /** Undo a remove: the same row back. */
+    restore: useCallback((row: Beneficiary) => apply((cur) => restore(cur, row)), [apply]),
   };
 }
 

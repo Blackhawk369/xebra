@@ -123,3 +123,22 @@ export function takeCarriedAddress(to: string): string {
   carried = null;
   return c?.to.includes(to) ? c.address : "";
 }
+
+const EMPTY = "That is the empty address. Money sent there is gone for good.";
+
+/**
+ * A checker's message, said for people: what is wrong and what to do. The SDK's checks speak in
+ * bytes, base58 and hex; this keeps their verdict and changes only the words. Safety refusals
+ * (burn, system and token addresses) are already plain and pass through.
+ */
+export function friendlyAddressError(raw: string, chainName: string): string {
+  if (/checksum/i.test(raw))
+    return "This address has a typo somewhere. Copy it again from their wallet.";
+  if (/all-zero address|zero address; nobody/i.test(raw)) return EMPTY;
+  if (
+    /base58|decodes to|characters|is not a valid|not a .*account \(G|invalid|must be/i.test(raw)
+  ) {
+    return `This isn't a complete ${chainName} address. Copy it again from their wallet, all of it.`;
+  }
+  return raw;
+}

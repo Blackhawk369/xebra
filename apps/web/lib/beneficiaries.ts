@@ -118,6 +118,23 @@ export function remove(list: readonly Beneficiary[], id: string): Beneficiary[] 
   return list.filter((b) => b.id !== id);
 }
 
+/** Undo of `remove`: the same row back in its place by last use, never twice. */
+export function restore(list: readonly Beneficiary[], row: Beneficiary): Beneficiary[] {
+  if (list.some((b) => b.id === row.id)) return [...list];
+  return [...list, row].sort((a, b) => b.lastUsedAt - a.lastUsedAt).slice(0, MAX_BENEFICIARIES);
+}
+
+const FAMILY_LABELS: Record<BeneficiaryFamily, string> = {
+  evm: "Ethereum-style chains",
+  solana: "Solana",
+  stellar: "Stellar",
+  sui: "Sui",
+  aptos: "Aptos",
+};
+
+/** Which chains an address works on, for people: one EVM address serves every EVM chain. */
+export const familyLabel = (family: BeneficiaryFamily): string => FAMILY_LABELS[family];
+
 /** Read what storage held, keeping only rows that are whole. Anything else is dropped, not fixed. */
 export function parseStored(raw: string | null): Beneficiary[] {
   if (!raw) return [];

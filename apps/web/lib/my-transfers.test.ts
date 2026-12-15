@@ -4,10 +4,12 @@ import {
   type MyTransfer,
   addSent,
   markArrived,
+  mergeWithRecord,
   mineFor,
   parseMine,
   sentAgo,
 } from "./my-transfers";
+import type { RecordedTransfer } from "./transfers-record";
 
 const EVM_SENDER = "0xAbCdEf0000000000000000000000000000000001";
 const STELLAR_SENDER = "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN";
@@ -85,5 +87,74 @@ describe("sentAgo", () => {
     expect(sentAgo(now - 3 * 3_600_000, now)).toBe("3 h ago");
     expect(sentAgo(now - 30 * 3_600_000, now)).toBe("Yesterday");
     expect(sentAgo(Date.UTC(2026, 11, 8, 12, 0), now)).toBe("8 Dec");
+  });
+});
+
+describe("mergeWithRecord", () => {
+  const rec = (over: Partial<RecordedTransfer> = {}): RecordedTransfer => ({
+    id: "stellar:0x1",
+    source: "stellar",
+    to: "base",
+    proof: "contract",
+    sourceTx: "s1",
+    sourceTxUrl: "https://stellar.expert/explorer/public/tx/s1",
+    at: "2026-12-10T10:00:00.000Z",
+    amount: 24,
+    xebraFee: 0.0024,
+    circleFee: 0.08,
+    sender: STELLAR_SENDER,
+    ...over,
+  });
+
+  it("lists the record's transfers from a connected wallet, with their real status", () => {
+    const out = mergeWithRecord(
+      [],
+      [rec(), rec({ id: "x", sourceTx: "s2", sender: "GOTHER" })],
+      [STELLAR_SENDER],
+      4,
+    );
+    expect(out.map((t) => t.tx)).toEqual(["s1"]);
+    expect(out[0]).toMatchObject({ from: "stellar", to: "base", amount: "24", arrived: false });
+    expect(out[0]?.href).toBe("/transfers/s1");
+  });
+
+  it("says Arrived when the record has the delivery", () => {
+    const out = mergeWithRecord(
+      [],
+      [rec({ deliveryTx: "d", deliveryTxUrl: "https://basescan.org/tx/d" })],
+      [STELLAR_SENDER],
+      4,
+    );
+    expect(out[0]?.arrived).toBe(true);
+  });
+
+  it("keeps a just-sent transfer the record does not have yet, and never lists one twice", () => {
+    const local = [
+      row({
+        tx: "s1",
+        sender: STELLAR_SENDER,
+        receiver: "GKOFI",
+        at: Date.parse("2026-12-10T10:00:00Z"),
+      }),
+      row({ tx: "0xnew", at: Date.parse("2026-12-11T10:00:00Z") }),
+    ];
+    const out = mergeWithRecord(local, [rec()], [STELLAR_SENDER, EVM_SENDER], 4);
+    expect(out.map((t) => t.tx)).toEqual(["0xnew", "s1"]);
+    // The record's row wins on status and links its receipt; this device's receiver stays.
+    expect(out[1]).toMatchObject({ receiver: "GKOFI", href: "/transfers/s1" });
+  });
+
+  it("matches EVM senders whatever their letter case", () => {
+    const out = mergeWithRecord(
+      [],
+      [rec({ source: "base", sourceTx: "0xab", sender: EVM_SENDER.toLowerCase() })],
+      [EVM_SENDER],
+      4,
+    );
+    expect(out).toHaveLength(1);
+  });
+
+  it("shows nothing without a connected wallet", () => {
+    expect(mergeWithRecord([row()], [rec()], [], 4)).toEqual([]);
   });
 });

@@ -4,6 +4,7 @@ import {
   MAX_BENEFICIARIES,
   MAX_NAME_LENGTH,
   cleanName,
+  familyLabel,
   familyOfChain,
   findBeneficiary,
   forFamily,
@@ -12,6 +13,7 @@ import {
   remember,
   remove,
   rename,
+  restore,
 } from "./beneficiaries";
 
 const EVM = "0x1111111111111111111111111111111111111111";
@@ -92,6 +94,23 @@ describe("remove and forFamily", () => {
     const [first] = forFamily(list, "evm");
     if (!first) throw new Error("expected a row");
     expect(remove(list, first.id)).toHaveLength(2);
+  });
+});
+
+describe("restore and familyLabel", () => {
+  it("puts a removed receiver back exactly as it was, once", () => {
+    let list = remember([], { family: "evm", address: EVM, now: 1, name: "Ada" });
+    list = remember(list, { family: "solana", address: SOL, now: 2 });
+    const [, ada] = list;
+    if (!ada) throw new Error("expected a row");
+    const back = restore(restore(remove(list, ada.id), ada), ada);
+    expect(back).toEqual(list);
+  });
+
+  it("names each kind of address in plain words", () => {
+    expect(familyLabel("evm")).toBe("Ethereum-style chains");
+    expect(familyLabel("stellar")).toBe("Stellar");
+    expect(familyLabel("solana")).toBe("Solana");
   });
 });
 

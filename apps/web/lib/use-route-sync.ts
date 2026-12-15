@@ -24,6 +24,11 @@ export function useRouteSync<T extends string>(p: {
 }): void {
   const { to, current, options, ready = true, locked, apply, onToChange, onOptions } = p;
   const first = useRef(true);
+  // What this form has reported and the page has not handed back yet. The page answers a report
+  // a render later, so without this a link's chain and the form's default can chase each other.
+  const reported = useRef<string[]>([]);
+  const toRef = useRef(to);
+  toRef.current = to;
   const applyRef = useRef(apply);
   applyRef.current = apply;
   const key = options.join(",");
@@ -34,12 +39,17 @@ export function useRouteSync<T extends string>(p: {
       first.current = false;
       return;
     }
-    if (!to || to === current || locked) return;
+    if (!to) return;
+    const echo = takeEcho(reported.current, to);
+    if (echo || to === current || locked) return;
     if ((options as readonly string[]).includes(to)) applyRef.current(to as T);
   }, [to]);
 
   useEffect(() => {
-    onToChange?.(current);
+    if (!onToChange) return;
+    // Only a change the page does not have yet comes back as an echo.
+    if (current !== toRef.current) reported.current = [...reported.current, current].slice(-8);
+    onToChange(current);
   }, [current, onToChange]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: `key` stands for `options`
@@ -55,3 +65,14 @@ export const firstTo = <T extends string>(
   options: readonly T[],
   fallback: T,
 ): T => (to && (options as readonly string[]).includes(to) ? (to as T) : fallback);
+
+/**
+ * Whether `to`, coming down from the page, is the page handing back what the form reported
+ * rather than a pick on the To tile. Drops that report and any older ones from `pending`.
+ */
+export function takeEcho(pending: string[], to: string): boolean {
+  const i = pending.indexOf(to);
+  if (i < 0) return false;
+  pending.splice(0, i + 1);
+  return true;
+}

@@ -11,15 +11,22 @@
  * then goes through the same checks as one typed in.
  */
 
+import { StrKey } from "@stellar/stellar-sdk";
 import { createContext, useContext, useEffect, useId, useRef, useState } from "react";
 import { type Mismatch, carryAddress, receiverMismatch } from "../../lib/address-family";
+import { autoDestination, notePicked, pickedHere, wasPicked } from "../../lib/auto-pick";
 import {
+  type Beneficiary,
   MAX_NAME_LENGTH,
+  familyLabel,
   familyOfChain,
   findBeneficiary,
   forFamily,
+  labelOf,
   looksLikeAddress,
+  shortAddress,
 } from "../../lib/beneficiaries";
+import { applyMemo } from "../../lib/stellar-memo";
 import { CHAIN_NAMES, type Chain } from "./chain-glyph";
 import { useBeneficiaries } from "./use-beneficiaries";
 
@@ -64,10 +71,12 @@ export function SavedChips({
   const { book, family } = useSavedReceiver(to, value);
   if (!family) return null;
   const named = forFamily(book.list, family).filter((b) => b.name !== "");
-  if (named.length === 0) return null;
   const current = looksLikeAddress(family, value.trim())
     ? findBeneficiary(book.list, family, value.trim())
     : undefined;
+  // One shape whatever is saved, so the sheet stays mounted (and open) while the last name on
+  // this chain, or the last of all, is removed in it.
+  const label = named.length > 0 ? "Edit" : book.list.length > 0 ? "Saved receivers" : null;
   return (
     // biome-ignore lint/a11y/useSemanticElements: a group of toggle buttons, as in the mockup
     <div className="saved" role="group" aria-label="Saved receivers, kept on this device">
@@ -87,7 +96,141 @@ export function SavedChips({
           <b>{b.name}</b>
         </button>
       ))}
+      <ManageReceivers disabled={disabled} label={label} />
     </div>
+  );
+}
+
+/**
+ * "Edit" at the end of the saved names: a sheet listing every receiver kept on this device, to
+ * rename or remove. A name is saved when the field is left or Enter is pressed; a removal can be
+ * undone until the sheet closes. Nothing here leaves the browser.
+ */
+function ManageReceivers({
+  disabled,
+  label,
+}: {
+  disabled?: boolean | undefined;
+  /** The button's words; null hides it (nothing saved), keeping an open sheet open. */
+  label: string | null;
+}) {
+  const book = useBeneficiaries();
+  const sheet = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  const [removed, setRemoved] = useState<Beneficiary | null>(null);
+  const close = () => sheet.current?.close();
+  return (
+    <>
+      {label && (
+        <button
+          type="button"
+          className="who edit"
+          disabled={disabled}
+          aria-haspopup="dialog"
+          aria-label={label === "Edit" ? "Edit saved receivers" : undefined}
+          onClick={() => sheet.current?.showModal()}
+        >
+          <b>{label}</b>
+        </button>
+      )}
+      <dialog
+        ref={sheet}
+        className="xs-sheet"
+        aria-labelledby={titleId}
+        onClose={() => setRemoved(null)}
+      >
+        <div className="sh">
+          <h2 id={titleId}>Saved receivers</h2>
+          <button type="button" className="sm" onClick={close}>
+            Close
+          </button>
+        </div>
+        {book.list.length === 0 ? (
+          <p className="rcv-none">No saved receivers on this device.</p>
+        ) : (
+          <ul className="rcv-list">
+            {book.list.map((b) => (
+              <ReceiverRow
+                key={b.id}
+                b={b}
+                onRename={(name) => book.rename(b.id, name)}
+                onRemove={() => {
+                  book.remove(b.id);
+                  setRemoved(b);
+                }}
+              />
+            ))}
+          </ul>
+        )}
+        {removed ? (
+          // biome-ignore lint/a11y/useSemanticElements: a live status line, as in the mockup
+          <div className="rcv-undo" role="status">
+            <span>Removed {labelOf(removed)}.</span>
+            <button
+              type="button"
+              className="sm"
+              onClick={() => {
+                book.restore(removed);
+                setRemoved(null);
+              }}
+            >
+              Undo
+            </button>
+          </div>
+        ) : null}
+        <p className="foot">Kept on this device only.</p>
+      </dialog>
+    </>
+  );
+}
+
+function ReceiverRow({
+  b,
+  onRename,
+  onRemove,
+}: {
+  b: Beneficiary;
+  onRename: (name: string) => void;
+  onRemove: () => void;
+}) {
+  const [typed, setTyped] = useState(b.name);
+  useEffect(() => setTyped(b.name), [b.name]);
+  const fieldId = useId();
+  const commit = () => {
+    if (typed.trim() !== b.name) onRename(typed);
+  };
+  return (
+    <li className="rcv">
+      <span className="ini" aria-hidden="true">
+        {(b.name || "?").slice(0, 1)}
+      </span>
+      <div className="rcv-main">
+        <label className="vh" htmlFor={fieldId}>
+          Name for {shortAddress(b.address)}
+        </label>
+        <input
+          id={fieldId}
+          maxLength={MAX_NAME_LENGTH}
+          autoComplete="off"
+          placeholder="Add a name"
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+          onBlur={commit}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              commit();
+            }
+          }}
+        />
+        <small>
+          {familyLabel(b.family)} <span title={b.address}>{shortAddress(b.address)}</span>
+        </small>
+      </div>
+      <button type="button" className="sm" aria-label={`Remove ${labelOf(b)}`} onClick={onRemove}>
+        Remove
+      </button>
+    </li>
   );
 }
 
@@ -111,6 +254,51 @@ export interface ReceiverInfo {
 export function useMismatch(address: string, r: ReceiverInfo | undefined): Mismatch | null {
   if (!r) return null;
   return receiverMismatch(address, r.to, r.from, r.options ?? [], nameOf);
+}
+
+/**
+ * To from the address (f.html, owner's rule): a whole address from another chain moves To to the
+ * chain it belongs to, when that route is on, once per address. The line under the field says so
+ * with a Change link that opens the To list. An address that fits no route on offer is left to the
+ * plain mismatch message and its own button.
+ */
+export function AutoTo({
+  address,
+  receiver,
+  disabled,
+}: {
+  address: string;
+  receiver: ReceiverInfo | undefined;
+  disabled?: boolean | undefined;
+}) {
+  const onSwitch = receiver?.onSwitch;
+  const to = receiver?.to ?? "";
+  const from = receiver?.from ?? "";
+  const options = receiver?.options;
+  useEffect(() => {
+    if (!onSwitch || disabled || !options) return;
+    const a = address.trim();
+    if (!a || wasPicked(a)) return;
+    const target = autoDestination(a, to, from, options);
+    if (!target) return;
+    notePicked(a, target);
+    carryAddress(a, [target]);
+    onSwitch(target);
+  }, [address, to, from, options, onSwitch, disabled]);
+  if (!receiver || !pickedHere(address, to)) return null;
+  return (
+    <p className="auto-to">
+      Sending to {nameOf(to)}.{" "}
+      <button
+        type="button"
+        className="link"
+        disabled={disabled}
+        onClick={() => document.getElementById("to-tile")?.click()}
+      >
+        Change
+      </button>
+    </p>
+  );
 }
 
 /** "Switch to Solana", or "Pick the chain" for an address several chains share. */
@@ -277,6 +465,116 @@ export function SaveReceiver({ to, address }: { to: string; address: string }) {
         )}
       </dialog>
     </>
+  );
+}
+
+/**
+ * A part of the form that must stop Next on its own, the memo: a memo that cannot be carried has
+ * to block the transfer, and the form's own checks do not know about it. Parts report here; the
+ * form's SendCta reads it (`SendBody` provides both). Without a SendBody there is no hold, and
+ * such a part does not render at all.
+ */
+export const SendHold = createContext<((part: string, held: boolean) => void) | null>(null);
+
+/**
+ * The memos typed on this page, by the M... address each became: the field then holds the M...
+ * address (what is really paid), and coming back to it (Back from review) shows the memo again.
+ */
+const typedMemos = new Map<string, { base: string; memo: string }>();
+
+/**
+ * "Add a memo (needed for exchanges)" under a Stellar address (f.html `#memoAdd` / `#memoBox`). A
+ * memo ID is carried by turning the G... address into the exchange's M... address for it; a text
+ * memo cannot reach the receiver on these routes and holds Next with a plain reason
+ * (`lib/stellar-memo.ts`). A memo belongs to one address: it is dropped when the address changes.
+ */
+export function StellarMemo({
+  address,
+  onChange,
+  disabled,
+}: {
+  address: string;
+  onChange: (v: string) => void;
+  disabled?: boolean | undefined;
+}) {
+  const hold = useContext(SendHold);
+  const a = address.trim();
+  const typed = typedMemos.get(a);
+  const base = typed?.base ?? (StrKey.isValidEd25519PublicKey(a) ? a : null);
+  const [memo, setMemo] = useState(typed?.memo ?? "");
+  const [open, setOpen] = useState(Boolean(typed));
+  const [memoBase, setMemoBase] = useState(base);
+  const fieldId = useId();
+  const errId = `${fieldId}-error`;
+  const field = useRef<HTMLInputElement>(null);
+  // A new address (not the M... this memo made) drops the memo.
+  if (base !== memoBase) {
+    setMemoBase(base);
+    setMemo(typed?.memo ?? "");
+    setOpen(Boolean(typed));
+  }
+  const result = base ? applyMemo(base, memo) : null;
+  const error = result && !result.ok ? result.error : null;
+  useEffect(() => {
+    if (!hold) return;
+    hold("memo", error !== null);
+  }, [hold, error]);
+  useEffect(() => () => hold?.("memo", false), [hold]);
+  if (!hold || !base) return null;
+
+  const change = (text: string) => {
+    setMemo(text);
+    const r = applyMemo(base, text);
+    if (r?.ok) {
+      typedMemos.set(r.address, { base, memo: text.trim() });
+      if (r.address !== a) onChange(r.address);
+    } else if (a !== base) {
+      // No memo, or one that cannot be carried: the field goes back to the plain account, and
+      // Next stays held until the memo is fixed or cleared.
+      onChange(base);
+    }
+  };
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        className="memo-link"
+        disabled={disabled}
+        onClick={() => {
+          setOpen(true);
+          requestAnimationFrame(() => field.current?.focus());
+        }}
+      >
+        Add a memo (needed for exchanges)
+      </button>
+    );
+  }
+  return (
+    <div className="memo-box">
+      <label htmlFor={fieldId}>Memo (needed for exchanges)</label>
+      <div className={`well addr${error ? " bad" : ""}`}>
+        <input
+          ref={field}
+          id={fieldId}
+          name="memo"
+          maxLength={28}
+          autoComplete="off"
+          spellCheck={false}
+          placeholder="From the exchange"
+          value={memo}
+          disabled={disabled}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errId : undefined}
+          onChange={(e) => change(e.target.value)}
+        />
+      </div>
+      {error && (
+        <p className="err" id={errId} role="alert">
+          {error}
+        </p>
+      )}
+    </div>
   );
 }
 

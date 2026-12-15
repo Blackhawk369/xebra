@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { parseRecord } from "../../lib/transfers-record";
-import { findTransfer, receiptFigures, receiptHref, sourceDomainOf, stampFor } from "./receipt";
+import {
+  findTransfer,
+  lookupReceipt,
+  receiptActions,
+  receiptFigures,
+  receiptHref,
+  sourceDomainOf,
+  stampFor,
+} from "./receipt";
 
 const STELLAR_TX = "8cef7a8ecd4511f8261f609c705e412a6533108f6928f470e3e62e8e7cbbc641";
 const EVM_TX = `0x${"ab".repeat(32)}`;
@@ -106,5 +114,46 @@ describe("stampFor", () => {
   });
   it("claims nothing when Circle could not be asked", () => {
     expect(stampFor({ recorded: false, state: null })).toBe("unknown");
+  });
+});
+
+describe("receiptActions", () => {
+  const FINISH = "/claim?tx=abc";
+  it("offers Finish only once Circle says the transfer is signed and not delivered", () => {
+    expect(receiptActions("signed", FINISH, true)).toEqual({ finish: true, retry: false });
+    expect(receiptActions("finish", FINISH, true)).toEqual({ finish: true, retry: false });
+  });
+  it("offers Try again, not Finish, when Circle could not be asked", () => {
+    expect(receiptActions("unknown", FINISH, true)).toEqual({ finish: false, retry: true });
+  });
+  it("offers nothing to do while it is moving, being checked, or arrived", () => {
+    for (const s of ["moving", "checking", "arrived"] as const) {
+      expect(receiptActions(s, FINISH, true)).toEqual({ finish: false, retry: false });
+    }
+  });
+  it("never offers Finish without a claim page for it", () => {
+    expect(receiptActions("signed", null, true)).toEqual({ finish: false, retry: false });
+  });
+  it("offers no retry for a source Circle cannot be asked about at all", () => {
+    expect(receiptActions("unknown", FINISH, false)).toEqual({ finish: false, retry: false });
+  });
+});
+
+describe("lookupReceipt", () => {
+  it("finds a transfer the record has", () => {
+    const r = lookupReceipt({ ok: true, record }, STELLAR_TX);
+    expect(r.kind).toBe("found");
+  });
+  it("is missing only when the record was read and has no such transfer", () => {
+    expect(lookupReceipt({ ok: true, record }, "nope").kind).toBe("missing");
+  });
+  it("is unreadable, never missing, when the record timed out or could not be read", () => {
+    expect(lookupReceipt({ ok: false, reason: "unavailable" }, STELLAR_TX).kind).toBe("unreadable");
+  });
+  it("is unreadable when the record came back malformed", () => {
+    expect(lookupReceipt({ ok: false, reason: "malformed" }, STELLAR_TX).kind).toBe("unreadable");
+  });
+  it("reads a percent-encoded transaction from the path", () => {
+    expect(lookupReceipt({ ok: true, record }, encodeURIComponent(STELLAR_TX)).kind).toBe("found");
   });
 });

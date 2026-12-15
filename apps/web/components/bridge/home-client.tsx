@@ -18,6 +18,7 @@ import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { SuiTransfer, hasRememberedSuiTransfer } from "../../app/sui/sui-client";
 import { recallSuiEvm } from "../../app/sui/sui-evm";
+import { type WalletSeen, sourceForWallet } from "../../lib/auto-pick";
 import { env, isCctpRailConfigured } from "../../lib/env";
 import { recallHyperliquidTransfer } from "../../lib/hyperliquid/client";
 import { nextPollDelay } from "../../lib/poll-backoff";
@@ -121,6 +122,9 @@ function FailedConfigNotice({
 
 export function HomeClient({ children }: { children?: React.ReactNode }) {
   const { connections, stellarKit: kit, open: openWallets } = useWallets();
+  // Whether From was set by the person (a tile pick), a link, or a transfer this page resumed. Until
+  // then a wallet that connects sets it to its own chain (`sourceForWallet`); after, never.
+  const fromChosen = useRef(false);
 
   // Aptos, like Sui, is switched on by a server setting and asked for after mounting. Until it
   // answers, or when it is off, the screen is exactly what it was.
@@ -154,6 +158,7 @@ export function HomeClient({ children }: { children?: React.ReactNode }) {
         failures = 0;
         // A transfer this browser was following comes back on screen.
         if (recallAptosTransfer() && !parseDeepLink(window.location.search).from) {
+          fromChosen.current = true;
           setFrom("aptos");
         }
       } catch {
@@ -161,6 +166,7 @@ export function HomeClient({ children }: { children?: React.ReactNode }) {
         if (recallAptosTransfer()) {
           setAptosFailed(true);
           if (!parseDeepLink(window.location.search).from) {
+            fromChosen.current = true;
             setFrom("aptos");
           }
           failures += 1;
@@ -216,6 +222,7 @@ export function HomeClient({ children }: { children?: React.ReactNode }) {
         failures = 0;
         // A transfer this browser was following comes back on screen, as it does on /sui.
         if (hasRememberedSuiTransfer() && !parseDeepLink(window.location.search).from) {
+          fromChosen.current = true;
           setFrom("sui");
         }
       } catch {
@@ -223,6 +230,7 @@ export function HomeClient({ children }: { children?: React.ReactNode }) {
         if (hasRememberedSuiTransfer()) {
           setSuiFailed(true);
           if (!parseDeepLink(window.location.search).from) {
+            fromChosen.current = true;
             setFrom("sui");
           }
           failures += 1;
@@ -279,6 +287,7 @@ export function HomeClient({ children }: { children?: React.ReactNode }) {
         failures = 0;
         // A transfer this browser was following comes back on screen.
         if (recallSolanaTransfer() && !parseDeepLink(window.location.search).from) {
+          fromChosen.current = true;
           setFrom("solana");
         }
       } catch {
@@ -286,6 +295,7 @@ export function HomeClient({ children }: { children?: React.ReactNode }) {
         if (recallSolanaTransfer()) {
           setSolanaFailed(true);
           if (!parseDeepLink(window.location.search).from) {
+            fromChosen.current = true;
             setFrom("solana");
           }
           failures += 1;
@@ -334,6 +344,7 @@ export function HomeClient({ children }: { children?: React.ReactNode }) {
           maxUsdc: c.maxUsdc ?? null,
         });
         if (recallHyperliquidTransfer() && !parseDeepLink(window.location.search).from) {
+          fromChosen.current = true;
           setFrom("hyperliquid");
         }
       } catch {
@@ -405,6 +416,7 @@ export function HomeClient({ children }: { children?: React.ReactNode }) {
     setLink((current) => current ?? parsed);
     if (parsed.from && !sources.includes(parsed.from)) return;
     linkSettled.current = true;
+    fromChosen.current = true;
     if (parsed.from) setFrom(parsed.from);
   }, [sources]);
   // A link speaks for the source it named (Stellar when it named none).
@@ -457,6 +469,7 @@ export function HomeClient({ children }: { children?: React.ReactNode }) {
   const onEnds = (next: Ends) => {
     linkSettled.current = true;
     if (next.from !== from) {
+      fromChosen.current = true;
       setFrom(next.from as SourceId);
       setLink(null);
     }
@@ -477,6 +490,28 @@ export function HomeClient({ children }: { children?: React.ReactNode }) {
     () => Object.values(connections).flatMap((c) => (c ? [c.address] : [])),
     [connections],
   );
+
+  // From follows the wallet that connects, as a default: Freighter means Stellar, Phantom Solana,
+  // an EVM wallet the network it is on. Only before the person has picked a From, only when one
+  // wallet is new (several restored at once say nothing about which to use), and only to a source
+  // this page has on. An EVM wallet counts once its network is known.
+  const seenWallets = useRef<Set<string>>(new Set());
+  useEffect(() => {
+    const fresh: WalletSeen[] = [];
+    for (const c of Object.values(connections)) {
+      if (!c || seenWallets.current.has(c.family)) continue;
+      if (c.family === "evm" && c.chainId === undefined) continue;
+      seenWallets.current.add(c.family);
+      fresh.push({ family: c.family, chainId: c.chainId });
+    }
+    for (const f of seenWallets.current) {
+      if (!connections[f as keyof typeof connections]) seenWallets.current.delete(f);
+    }
+    if (fromChosen.current || busy || fresh.length !== 1) return;
+    const [wallet] = fresh;
+    const next = wallet ? sourceForWallet(wallet, sources) : null;
+    if (next && next !== from) setFrom(next as SourceId);
+  }, [connections, sources, busy, from]);
 
   const sourcePicker = (
     <div className="mb-6">
@@ -517,7 +552,9 @@ export function HomeClient({ children }: { children?: React.ReactNode }) {
         <div className="mt-[14px]">
           <ReceiverEcho.Provider value={setReceiver}>
             <GlassCard id="bridge" labelledBy="bridge-heading" className="scroll-mt-24">
-              {prefill && (
+              {/* Only when the link filled something in: a route alone (`?from=…&to=…`, as the
+                  route pages link) has nothing to check. */}
+              {prefill && (prefill.amount || prefill.recipient) && (
                 <Notice tone="info" title="Filled in from a link" className="mb-6">
                   Check the amount and the recipient address before you sign. Nothing is sent until
                   you approve it in your wallet.

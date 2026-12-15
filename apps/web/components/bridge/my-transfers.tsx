@@ -5,28 +5,28 @@ import { useEffect, useMemo, useState } from "react";
 import {
   MY_TRANSFERS_EVENT,
   type MyTransfer,
-  mineFor,
+  mergeWithRecord,
   readMine,
   sentAgo,
 } from "../../lib/my-transfers";
-import { TRANSFERS_RECORD_PATH, recordResultFrom } from "../../lib/transfers-record";
+import {
+  type RecordedTransfer,
+  TRANSFERS_RECORD_PATH,
+  recordResultFrom,
+} from "../../lib/transfers-record";
 import { CHAIN_NAMES, type Chain, ChainGlyph } from "./chain-glyph";
 import { useBeneficiaries } from "./use-beneficiaries";
 
 /**
- * "Recent transfers" under the send card (f.html `#recent`): what the connected wallets sent from
- * this browser, newest first, "On the way" until it arrives. Before a wallet is connected it asks
- * for one; with none sent yet it says where they will show.
- *
- * Arrival is what the form saw, or the public record's delivery for the same transaction (it is
- * read only while something is still on its way). Nothing is shown that this device did not see.
+ * "Recent transfers" under the send card (f.html `#recent`): what the connected wallets sent,
+ * newest first, "On the way" until it arrives. Read from Xebra's public record by sending wallet,
+ * merged with what this device saw leave in the minutes before the record has it. Before a wallet
+ * is connected it asks for one; with none sent yet it says where they will show. Never examples.
  */
 const SHOWN = 4;
 const name = (c: string) => CHAIN_NAMES[c as Chain] ?? c;
 const short = (a: string) =>
   a.length > 13 ? `${a.slice(0, a.startsWith("0x") ? 6 : 4)}…${a.slice(-4)}` : a;
-const sameTx = (a: string, b: string) =>
-  a.startsWith("0x") ? a.toLowerCase() === b.toLowerCase() : a === b;
 
 export function MyTransfers({
   senders,
@@ -49,37 +49,33 @@ export function MyTransfers({
     };
   }, []);
 
-  const rows = useMemo(() => (all ? mineFor(all, senders, SHOWN) : []), [all, senders]);
-
-  // Still on its way here: does the public record already have its delivery?
-  const [delivered, setDelivered] = useState<ReadonlySet<string>>(new Set());
-  const waiting = rows.filter((t) => !t.arrived).map((t) => t.tx);
-  const waitingKey = waiting.join(",");
-  // biome-ignore lint/correctness/useExhaustiveDependencies: `waitingKey` stands for `waiting`
+  // The public record, read once a wallet is connected: it names the sender of each transfer it
+  // has read from the chains, so a wallet's sends show on any device. Null until it answers; a
+  // record that cannot be read leaves only what this device saw.
+  const [record, setRecord] = useState<readonly RecordedTransfer[] | null>(null);
+  const connected = senders.length > 0;
   useEffect(() => {
-    if (waiting.length === 0) return;
+    if (!connected) return;
     let live = true;
     (async () => {
       try {
         const r = await fetch(TRANSFERS_RECORD_PATH);
         if (!r.ok) return;
         const result = recordResultFrom(await r.json());
-        if (!live || !result.ok) return;
-        const done = new Set<string>();
-        for (const tx of waiting) {
-          if (result.record.transfers.some((t) => t.deliveryTx && sameTx(t.sourceTx, tx))) {
-            done.add(tx);
-          }
-        }
-        setDelivered(done);
+        if (live && result.ok) setRecord(result.record.transfers);
       } catch {
-        // The record is a second opinion; without it a row simply stays "On the way".
+        // A record that cannot be read leaves what this device saw.
       }
     })();
     return () => {
       live = false;
     };
-  }, [waitingKey]);
+  }, [connected]);
+
+  const rows = useMemo(
+    () => (all ? mergeWithRecord(all, record ?? [], senders, SHOWN) : []),
+    [all, record, senders],
+  );
 
   // Server render and first paint: nothing read yet, so nothing claimed.
   if (all === null) return null;
@@ -90,7 +86,8 @@ export function MyTransfers({
         ? x.address.toLowerCase() === t.receiver.toLowerCase()
         : x.address === t.receiver,
     );
-    return b?.name || short(t.receiver);
+    // The record does not say who received it; then the row names the chain it went to.
+    return b?.name || (t.receiver ? short(t.receiver) : name(t.to));
   };
 
   return (
@@ -114,11 +111,11 @@ export function MyTransfers({
           rows.map((t) =>
             t.href.startsWith("https://") ? (
               <a key={t.tx} className="tx" href={t.href} target="_blank" rel="noopener noreferrer">
-                <Row t={t} done={t.arrived || delivered.has(t.tx)} to={nameFor(t)} />
+                <Row t={t} done={t.arrived} to={nameFor(t)} />
               </a>
             ) : (
               <Link key={t.tx} className="tx" href={t.href}>
-                <Row t={t} done={t.arrived || delivered.has(t.tx)} to={nameFor(t)} />
+                <Row t={t} done={t.arrived} to={nameFor(t)} />
               </Link>
             ),
           )

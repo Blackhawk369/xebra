@@ -44,6 +44,20 @@ describe("the transfers record", () => {
     expect(r?.coverage).toEqual({});
   });
 
+  it("keeps who sent each transfer, when the chain says it", () => {
+    const r = parseRecord({
+      updatedAt: "2026-11-22T17:00:00Z",
+      transfers: [
+        row({ sender: "GDBQB44AZPCVT2I6B7GFQJU3UYTHVI2SEVXAXRIOXBLTURSNSQPAY6GK" }),
+        row({ id: "stellar:0xcd", sender: 7 }),
+      ],
+    });
+    expect(r?.transfers.find((t) => t.id === "stellar:0xab")?.sender).toBe(
+      "GDBQB44AZPCVT2I6B7GFQJU3UYTHVI2SEVXAXRIOXBLTURSNSQPAY6GK",
+    );
+    expect(r?.transfers.find((t) => t.id === "stellar:0xcd")?.sender).toBeUndefined();
+  });
+
   it("keeps where a source's record starts, and drops a date it cannot read", () => {
     const r = parseRecord({
       updatedAt: "2026-11-22T17:00:00Z",

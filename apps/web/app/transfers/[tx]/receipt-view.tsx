@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { DonePass, MovingScreen, chainName } from "../../../components/bridge/send-ui";
 import { getDelivery } from "../../../lib/circle-status";
-import { type Stamp, stampFor } from "../receipt";
+import { type Stamp, receiptActions, stampFor } from "../receipt";
 
 type Props = {
   transfer: {
@@ -31,7 +31,10 @@ const POLL_MS = 20_000;
 export function ReceiptView({ transfer: t, figures, domain, finish, shareUrl }: Props) {
   const recorded = t.deliveryTxUrl !== null;
   const [stamp, setStamp] = useState<Stamp | "checking">(recorded ? "arrived" : "checking");
+  // Bumped by Try again: asks Circle afresh.
+  const [attempt, setAttempt] = useState(0);
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `attempt` asks again on Try again
   useEffect(() => {
     if (recorded) return;
     if (domain === null) {
@@ -55,7 +58,7 @@ export function ReceiptView({ transfer: t, figures, domain, finish, shareUrl }: 
       stop = true;
       clearTimeout(timer);
     };
-  }, [recorded, domain, t.sourceTx]);
+  }, [recorded, domain, t.sourceTx, attempt]);
 
   const back = (
     <Link href="/transfers" className="back">
@@ -117,7 +120,10 @@ export function ReceiptView({ transfer: t, figures, domain, finish, shareUrl }: 
           ? "Circle could not deliver it. Anyone can finish it from their own wallet."
           : stamp === "signed"
             ? "Circle has signed it. If it has not arrived, anyone can finish it."
-            : "We could not check its delivery just now.";
+            : domain === null
+              ? "Circle cannot be asked about transfers from this chain here."
+              : "We couldn't check delivery just now.";
+  const actions = receiptActions(stamp, finish, domain !== null);
   return (
     <div className="xs">
       {back}
@@ -129,10 +135,22 @@ export function ReceiptView({ transfer: t, figures, domain, finish, shareUrl }: 
         nowLine={nowLine}
         stuck="Your USDC is not lost. Once Circle signs a transfer, anyone can finish it from their own wallet; the claim page checks first and says so if it already arrived."
       >
-        {finish && stamp !== "moving" && stamp !== "checking" && (
+        {actions.finish && finish && (
           <Link href={finish} className="primary mt-4">
             Finish it yourself
           </Link>
+        )}
+        {actions.retry && (
+          <button
+            type="button"
+            className="primary mt-4"
+            onClick={() => {
+              setStamp("checking");
+              setAttempt((n) => n + 1);
+            }}
+          >
+            Try again
+          </button>
         )}
         <details className="more">
           <summary>Details</summary>

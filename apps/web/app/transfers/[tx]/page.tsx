@@ -7,7 +7,7 @@ import { readRecordJson } from "../../../lib/server/transfers-store";
 import { SITE_URL } from "../../../lib/site";
 import { recordResultFrom } from "../../../lib/transfers-record";
 import { finishHref } from "../finish-link";
-import { findTransfer, receiptFigures, receiptHref, sourceDomainOf } from "../receipt";
+import { lookupReceipt, receiptFigures, receiptHref, sourceDomainOf } from "../receipt";
 import { sourcesOff } from "../sources-off";
 import { ReceiptView } from "./receipt-view";
 
@@ -27,8 +27,12 @@ export const metadata: Metadata = {
 export default async function Page({ params }: { params: Promise<{ tx: string }> }) {
   const { tx } = await params;
   const result = recordResultFrom(await readRecordJson().catch(() => null));
-  const t = result.ok ? findTransfer(result.record, decodeURIComponent(tx)) : null;
-  if (!t) notFound();
+  const found = lookupReceipt(result, tx);
+  // A record that could not be read says nothing about this transfer. Thrown, not a 404: the
+  // error is not cached, the next request asks again, and ./error.tsx offers Try again.
+  if (found.kind === "unreadable") throw new Error("transfers record unreadable");
+  if (found.kind === "missing") notFound();
+  const t = found.transfer;
 
   const figures = receiptFigures(t);
   const domain = sourceDomainOf(t.source);

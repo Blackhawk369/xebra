@@ -392,6 +392,10 @@
 /* Phones: Continue stays in reach. It goes back into the page while a field is typed in, or while
    an error is showing, so it never covers either. */
 @media (max-width: 719px) and (min-height: 480px) {
+  /* nothing the person taps sits under the sticky button (f.html: scroll-margin-bottom 88px) */
+  .xs :is(.err, .caution, .memo-link, .auto-to, .addr-switch, .well) {
+    scroll-margin-bottom: 88px;
+  }
   .xs .cta-stick {
     position: sticky;
     bottom: calc(10px + env(safe-area-inset-bottom));
@@ -1183,6 +1187,153 @@ main:has(.xs-screen) .xs-recent {
   font-weight: 600;
   line-height: 1.2;
   white-space: nowrap;
+}
+.xs .who.edit {
+  padding: 0 12px;
+  color: var(--text-2);
+  background: none;
+}
+
+/* the saved receivers sheet: one solid row each, name editable in place */
+.xs .rcv-list {
+  display: grid;
+  gap: 8px;
+  margin: 4px 0 0;
+  padding: 0;
+  list-style: none;
+  max-height: 55dvh;
+  overflow-y: auto;
+}
+.xs .rcv {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 6px 8px 10px;
+  border-radius: 1.125rem;
+  background: var(--field);
+  border: 1px solid var(--line);
+}
+.xs .rcv:focus-within {
+  border-color: var(--accent);
+}
+.xs .rcv .ini {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--line);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  text-transform: uppercase;
+}
+.xs .rcv-main {
+  flex: 1;
+  min-width: 0;
+}
+.xs .rcv-main input {
+  width: 100%;
+  height: 28px;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  background: none;
+  border: 0;
+  outline: none;
+  color: var(--text);
+}
+.xs .rcv-main input::placeholder {
+  font-weight: 500;
+  color: var(--soft);
+}
+.xs .rcv-main small {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.xs .rcv-main small span {
+  font-family: "Geist Mono", ui-monospace, monospace;
+}
+.xs .rcv .sm {
+  flex: none;
+  height: 36px;
+  padding: 0 12px;
+  color: var(--text-2);
+}
+.xs .rcv-none {
+  padding: 16px 4px;
+  font-size: 0.875rem;
+  color: var(--text-2);
+}
+.xs .rcv-undo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  padding: 0 4px;
+  font-size: 0.875rem;
+}
+/* the memo for an exchange on Stellar (f.html #memoAdd / #memoBox), and its review line */
+.xs .memo-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 2px;
+  padding: 0 4px;
+  font-size: 0.8125rem;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  background: none;
+}
+.xs .memo-box {
+  margin-top: 8px;
+}
+.xs .memo-box label {
+  display: block;
+  padding: 0 4px 4px;
+  font-size: 0.8125rem;
+  color: var(--soft);
+}
+.xs .memo-box input {
+  width: 100%;
+  height: 52px;
+  font: 500 0.9375rem "Geist Mono", ui-monospace, monospace;
+  background: none;
+  border: 0;
+  outline: none;
+  color: var(--text);
+}
+.xs .payee .memo-line {
+  grid-column: 1 / -1;
+  font-size: 0.875rem;
+  overflow-wrap: anywhere;
+}
+.xs .payee .memo-line b {
+  font-family: "Geist Mono", ui-monospace, monospace;
+  font-weight: 500;
+}
+
+/* "Sending to Base. Change": To chosen from the pasted address, always changeable */
+.xs .auto-to {
+  margin-top: 8px;
+  padding: 0 4px;
+  font-size: 0.875rem;
+  color: var(--text-2);
+}
+.xs .auto-to .link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 4px;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  background: none;
 }
 .xs .addr-switch {
   margin-top: 8px;

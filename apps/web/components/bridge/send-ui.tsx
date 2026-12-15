@@ -9,15 +9,19 @@
  * before") is left out, never filled with an example.
  */
 
-import { type ReactNode, useId, useState } from "react";
-import { receiverRefusal } from "../../lib/address-family";
+import { type ReactNode, createContext, useCallback, useContext, useId, useState } from "react";
+import { friendlyAddressError, receiverRefusal } from "../../lib/address-family";
 import { addressGroups, shortFigure, splitFigure } from "../../lib/send-format";
+import { memoOf } from "../../lib/stellar-memo";
 import { CHAIN_NAMES, type Chain, ChainGlyph } from "./chain-glyph";
 import {
+  AutoTo,
   NewAddressNote,
   type ReceiverInfo,
   SaveReceiver,
   SavedChips,
+  SendHold,
+  StellarMemo,
   SwitchChain,
   useEchoReceiver,
   useMismatch,
@@ -68,9 +72,26 @@ const WalletIcon = () => (
   </svg>
 );
 
+/** Whether a part of the form holds Next (`SendHold`). */
+const SendHeld = createContext(false);
+
 /** The screen root: wraps a form's body so the send-screen styles apply. */
 export function SendBody({ children }: { children: ReactNode }) {
-  return <div className="xs xs-body">{children}</div>;
+  const [held, setHeld] = useState<readonly string[]>([]);
+  const hold = useCallback((part: string, on: boolean) => {
+    setHeld((cur) => {
+      const has = cur.includes(part);
+      if (on === has) return cur;
+      return on ? [...cur, part] : cur.filter((p) => p !== part);
+    });
+  }, []);
+  return (
+    <SendHold.Provider value={hold}>
+      <SendHeld.Provider value={held.length > 0}>
+        <div className="xs xs-body">{children}</div>
+      </SendHeld.Provider>
+    </SendHold.Provider>
+  );
 }
 
 export function CoinLogo({ coin = "USDC" }: { coin?: string | undefined }) {
@@ -209,7 +230,10 @@ export function AddressField({
   const saved = useSavedReceiver(receiver?.to ?? "", value);
   useEchoReceiver(receiver?.to, value);
   const refusal = receiver ? receiverRefusal(value, receiver.to) : null;
-  const error = refusal ?? mismatch?.text ?? receiver?.error ?? null;
+  const error =
+    refusal ??
+    mismatch?.text ??
+    (receiver?.error ? friendlyAddressError(receiver.error, chainName(receiver.to)) : null);
   const errId = `${id}-error`;
   const bad = invalid || Boolean(error);
   const chips = receiver ? (
@@ -257,6 +281,10 @@ export function AddressField({
         <p className="err" id={errId} role="alert">
           {error}
         </p>
+      )}
+      <AutoTo address={value} receiver={receiver} disabled={disabled} />
+      {receiver?.to === "stellar" && (
+        <StellarMemo address={value} onChange={onChange} disabled={disabled} />
       )}
       {mismatch && receiver?.onSwitch && (
         <SwitchChain
@@ -323,13 +351,14 @@ export function SendCta({
   stick?: boolean | undefined;
   type?: "button" | "submit" | undefined;
 }) {
+  const held = useContext(SendHeld);
   return (
     <>
       <button
         type={type}
         className={`primary${stick ? " cta-stick" : ""}`}
         onClick={onClick}
-        disabled={disabled}
+        disabled={disabled || held}
         aria-busy={busy || undefined}
       >
         {children}
@@ -399,6 +428,8 @@ export function ReviewScreen({
   children?: ReactNode | undefined;
 }) {
   const short = `${address.slice(0, 4)}…${address.slice(-4)}`;
+  // The exchange's memo, carried in an M... address (typed as a memo or pasted that way).
+  const memo = to === "stellar" ? memoOf(address) : null;
   const saved = useSavedReceiver(to, address);
   const who = name ?? saved.name;
   // Only once this device's list has been read: before that nobody is new, only not looked up.
@@ -430,6 +461,11 @@ export function ReviewScreen({
           <p className="grp">
             <Grouped value={address} />
           </p>
+          {memo && (
+            <p className="memo-line">
+              Memo <b>{memo}</b>
+            </p>
+          )}
           {fresh && <p className="caution">You have not sent here before. Check it with them.</p>}
           <p className="route">
             <span className="vh">From </span>

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   addressKind,
   carryAddress,
+  friendlyAddressError,
   receiverMismatch,
   receiverRefusal,
   takeCarriedAddress,
@@ -122,5 +123,56 @@ describe("receiverRefusal", () => {
     expect(receiverRefusal(SOL, "solana")).toBeNull();
     expect(receiverRefusal(EVM, "base")).toBeNull();
     expect(receiverRefusal("", "stellar")).toBeNull();
+  });
+});
+
+describe("friendlyAddressError", () => {
+  it("says a checksum mismatch is a typo and what to do", () => {
+    expect(
+      friendlyAddressError(
+        "The checksum does not match. There is a typo in this address — check it again.",
+        "Base",
+      ),
+    ).toBe("This address has a typo somewhere. Copy it again from their wallet.");
+  });
+  it("turns format and length errors into one plain line", () => {
+    const plain =
+      "This isn't a complete Solana address. Copy it again from their wallet, all of it.";
+    expect(
+      friendlyAddressError(
+        '"0" is not a valid base58 character (0, O, I and l are excluded to avoid lookalikes)',
+        "Solana",
+      ),
+    ).toBe(plain);
+    expect(
+      friendlyAddressError(
+        "a Solana address decodes to 32 bytes, this one decodes to 31",
+        "Solana",
+      ),
+    ).toBe(plain);
+    expect(
+      friendlyAddressError("A Base address is 0x followed by 40 hex characters.", "Base"),
+    ).toBe("This isn't a complete Base address. Copy it again from their wallet, all of it.");
+    expect(friendlyAddressError("A Sui address is 0x followed by 64 hex characters.", "Sui")).toBe(
+      "This isn't a complete Sui address. Copy it again from their wallet, all of it.",
+    );
+    expect(
+      friendlyAddressError(
+        "That is not a Stellar account (G...) or exchange deposit address (M...).",
+        "Stellar",
+      ),
+    ).toBe("This isn't a complete Stellar address. Copy it again from their wallet, all of it.");
+  });
+  it("names the empty address in plain words", () => {
+    expect(friendlyAddressError("that is the all-zero address; nobody controls it", "Solana")).toBe(
+      "That is the empty address. Money sent there is gone for good.",
+    );
+    expect(friendlyAddressError("That is the zero address; nobody controls it.", "Base")).toBe(
+      "That is the empty address. Money sent there is gone for good.",
+    );
+  });
+  it("keeps messages that are already plain", () => {
+    const burn = "That is a system or burn address, not a wallet. USDC sent there is gone.";
+    expect(friendlyAddressError(burn, "Base")).toBe(burn);
   });
 });

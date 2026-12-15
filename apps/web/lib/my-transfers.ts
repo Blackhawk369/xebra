@@ -1,12 +1,14 @@
 import { familyOfChain, readBeneficiaries, remember, writeBeneficiaries } from "./beneficiaries";
+import type { RecordedTransfer } from "./transfers-record";
 
 /**
- * The transfers this browser sent, for "Recent transfers" under the send card.
+ * A connected wallet's transfers, for "Recent transfers" under the send card.
  *
- * There is no account and no server copy: Xebra's public record (`/transfers`) holds no sender or
- * receiver, so a person's own list can only be what this browser saw them send. Each form adds a
- * row once its transaction is on chain and marks it arrived when it sees the delivery. The list
- * lives in `localStorage`, never leaves the device, and is shown only for wallets connected now.
+ * Two sources, merged by transaction (`mergeWithRecord`): Xebra's public record (`/transfers`),
+ * which names the sending wallet of each transfer it has read from the chains, and what this
+ * browser saw leave, which covers the minutes before the record catches up and routes the record
+ * does not read. This device's list lives in `localStorage` and never leaves it. Nothing is shown
+ * without a connected wallet.
  */
 export interface MyTransfer {
   /** The source transaction. */
@@ -142,4 +144,41 @@ export function sentAgo(at: number, now: number = Date.now()): string {
   if (days === 0) return `${Math.floor(ms / 3_600_000)} h ago`;
   if (days === 1) return "Yesterday";
   return new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}
+
+const units = (n: number) => String(Math.round(n * 1e6) / 1e6);
+
+/**
+ * The connected wallets' transfers: the public record's rows they sent (real status, a receipt
+ * link), plus the ones this device saw leave that the record has not caught up with yet. One row
+ * per transaction; the record wins on status and link, this device keeps the receiver it knows.
+ */
+export function mergeWithRecord(
+  local: readonly MyTransfer[],
+  record: readonly RecordedTransfer[],
+  senders: readonly string[],
+  n: number,
+): MyTransfer[] {
+  if (senders.length === 0) return [];
+  const mine = (s: string | undefined) => !!s && senders.some((x) => same(x, s));
+  const out: MyTransfer[] = [];
+  for (const r of record) {
+    if (!mine(r.sender)) continue;
+    const seen = local.find((t) => same(t.tx, r.sourceTx));
+    out.push({
+      tx: r.sourceTx,
+      from: r.source,
+      to: r.to ?? seen?.to ?? "",
+      sender: r.sender ?? "",
+      receiver: seen?.receiver ?? "",
+      amount: seen?.amount ?? (r.amount === null ? null : units(r.amount)),
+      at: Date.parse(r.at),
+      arrived: Boolean(r.deliveryTx) || Boolean(seen?.arrived),
+      href: `/transfers/${encodeURIComponent(r.sourceTx)}`,
+    });
+  }
+  for (const t of local) {
+    if (mine(t.sender) && !out.some((x) => same(x.tx, t.tx))) out.push(t);
+  }
+  return out.sort((a, b) => b.at - a.at).slice(0, n);
 }
