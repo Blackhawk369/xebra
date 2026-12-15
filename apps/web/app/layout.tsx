@@ -2,7 +2,6 @@ import { hasEvmRoutes } from "@xebra/sdk/core";
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import type React from "react";
-import { AmbientBackground } from "../components/site/ambient-background";
 import { env } from "../lib/env";
 import { JsonLd, organizationLd, websiteLd } from "../lib/seo/json-ld";
 import {
@@ -15,6 +14,7 @@ import {
 } from "../lib/site";
 import { Providers } from "./providers";
 import "./globals.css";
+import "./send-ui.css";
 
 /**
  * # Why the typefaces are local files and not `next/font/google`
@@ -103,23 +103,35 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  // Matches --obsidian, so the mobile browser chrome continues the page instead of framing it.
-  themeColor: "#0a0b0e",
-  colorScheme: "dark",
+  // Matches --page in each theme, so the mobile browser chrome continues the page.
+  themeColor: [
+    { media: "(prefers-color-scheme: dark)", color: "#0b0c0f" },
+    { media: "(prefers-color-scheme: light)", color: "#f3f4f6" },
+  ],
+  colorScheme: "dark light",
 };
+
+/**
+ * Before first paint: the theme the person picked in the footer, or nothing, which leaves the
+ * system setting in charge (globals.css). Never forced dark.
+ */
+const THEME_SCRIPT = `try{var t=localStorage.getItem("xebra-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${geist.variable} ${geistMono.variable}`}>
-      <body className="grain min-h-[100dvh] bg-obsidian font-sans text-bone antialiased">
+    <html lang="en" className={`${geist.variable} ${geistMono.variable}`} suppressHydrationWarning>
+      <head>
+        {/* biome-ignore lint/security/noDangerouslySetInnerHtml: a fixed string, no user input */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      </head>
+      <body className="min-h-[100dvh] bg-page font-sans text-bone antialiased">
         {/* Keyboard users should not have to tab the wallet control to reach the amount. */}
         <a
-          href="#bridge"
+          href="#content"
           className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-bone focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-obsidian"
         >
-          Skip to the bridge
+          Skip to content
         </a>
-        <AmbientBackground />
         <Providers>{children}</Providers>
         <JsonLd data={[organizationLd(), websiteLd()]} />
         {/* Entry animations start hidden in the server-rendered markup so the page does not

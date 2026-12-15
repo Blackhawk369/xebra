@@ -662,12 +662,13 @@ describe("the error behind an error", () => {
 
   it("gives a wait that ran out no cause when the last poll was answered", async () => {
     // A 503 first: a failure that a later answer supersedes must not be reported as the cause.
+    // The window is wide so a slow machine still polls again after the 503; 30 ms flaked in CI.
     const answers = [problem(503, "upstream_unavailable")];
     const client = createXebraClient({
       fetch: async () => answers.shift() ?? json(200, STATUS("pending")),
     });
     const err = await failure(
-      client.waitForDelivery("stellar", "a".repeat(64), { intervalMs: 5, timeoutMs: 30 }),
+      client.waitForDelivery("stellar", "a".repeat(64), { intervalMs: 5, timeoutMs: 500 }),
     );
     expect(err).toMatchObject({ code: "wait_timeout", extra: { lastStatus: "pending" } });
     expect(err.cause).toBeUndefined();

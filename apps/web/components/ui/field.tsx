@@ -63,7 +63,7 @@ export function Field({
     <FieldContext.Provider value={{ errorId, hintId, invalid: hasError }}>
       <div className={className}>
         <div className="mb-2.5 flex items-baseline justify-between gap-4">
-          <label htmlFor={id} className="text-eyebrow font-medium uppercase text-bone/40">
+          <label htmlFor={id} className="text-eyebrow font-medium uppercase text-ink2">
             {label}
           </label>
           {trailing}
@@ -79,7 +79,7 @@ export function Field({
           </p>
         ) : (
           hint && (
-            <p id={hintId} className="mt-2.5 text-xs leading-relaxed text-bone/35">
+            <p id={hintId} className="mt-2.5 text-xs leading-relaxed text-ink2">
               {hint}
             </p>
           )
@@ -128,13 +128,13 @@ export function Input({
       aria-invalid={resolvedInvalid}
       aria-describedby={resolvedDescribedBy}
       className={cn(
-        "w-full rounded-tray bg-obsidian-sunken/80 px-4 text-bone",
-        "shadow-[inset_0_1px_3px_0_hsl(228_40%_2%/0.9)]",
-        "ring-1 ring-inset transition-[box-shadow,background-color] duration-400 ease-haptic",
-        "placeholder:text-bone/25",
+        // Solid field: one flat fill and a hairline, no inset shadow (the send-screen design).
+        "w-full rounded-tray bg-field px-4 text-ink",
+        "border transition-[border-color,background-color] duration-400 ease-haptic",
+        "placeholder:text-ink2",
         invalid
-          ? "ring-alarm/40 hover:ring-alarm/55"
-          : "ring-bone/[0.07] hover:ring-bone/[0.16] focus:ring-bone/25",
+          ? "border-err hover:border-err"
+          : "border-line hover:border-ink2 focus:border-accent",
         className,
       )}
       {...rest}

@@ -3,7 +3,6 @@ import Link from "next/link";
 import { SiteFooter } from "../components/site/site-footer";
 import { ContentHeader } from "../components/site/site-nav";
 import { cn } from "../components/ui/cn";
-import { ArrowRight } from "../components/ui/icons";
 import { env } from "../lib/env";
 
 export const metadata: Metadata = {
@@ -47,7 +46,6 @@ export default function NotFound() {
           )}
         >
           Open the bridge
-          <ArrowRight className="h-4 w-4" />
         </Link>
 
         <ul className="mt-16 divide-y divide-bone/[0.07] border-y border-bone/[0.07]">
@@ -66,7 +64,6 @@ export default function NotFound() {
                   </span>
                   <span className="mt-0.5 block text-xs text-bone/40">{p.note}</span>
                 </span>
-                <ArrowRight className="h-3.5 w-3.5 shrink-0 text-bone/30 transition-[color,transform] duration-400 ease-haptic group-hover:translate-x-0.5 group-hover:text-bone" />
               </Link>
             </li>
           ))}

@@ -205,13 +205,13 @@ export function UseMyWallet({
   onConnect: (families: readonly Family[]) => void;
 }) {
   return (
-    <div className="mt-2 px-1 text-[0.8125rem] text-bone/45">
+    <div className="mt-2 px-1 text-[0.8125rem] text-ink2">
       {connection ? (
         <button
           type="button"
           disabled={disabled}
           onClick={() => onUse(connection.address)}
-          className="underline underline-offset-4 transition-colors hover:text-bone disabled:opacity-40"
+          className="inline-flex min-h-6 items-center text-left underline underline-offset-4 transition-colors hover:text-ink disabled:opacity-40"
         >
           Use my {connection.walletName} address ({connection.address.slice(0, 4)}…
           {connection.address.slice(-4)})
@@ -221,7 +221,7 @@ export function UseMyWallet({
           type="button"
           disabled={disabled}
           onClick={() => onConnect([family])}
-          className="underline underline-offset-4 transition-colors hover:text-bone disabled:opacity-40"
+          className="inline-flex min-h-6 items-center text-left underline underline-offset-4 transition-colors hover:text-ink disabled:opacity-40"
         >
           Connect {family === "solana" ? "a Solana" : family === "sui" ? "a Sui" : "an EVM"} wallet
           to fill this in

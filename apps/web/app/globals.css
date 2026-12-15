@@ -3,37 +3,89 @@
 @tailwind utilities;
 
 @layer base {
+  /* # Solid colours, two themes
+   *
+   * Signed off 2026-12-14 (reports/standout/mockups/site.css): neutral greys with no warm tint,
+   * solid fills, one accent (USDC blue), red for errors, green for arrived. The legacy names
+   * (`--obsidian`, `--bone`, `--signal`, `--alarm`) map to the same colours so every existing
+   * `text-bone/60`-style class follows the theme. The theme follows the system unless the person
+   * picked one in the footer (`data-theme` on <html>, set before first paint in app/layout.tsx). */
   :root {
-    /* # Obsidian and bone
-     *
-     * The product is named after an animal with exactly two colours, so the interface has
-     * exactly two: a near-black hide and a warm off-white stripe. Everything that reads as
-     * "grey" here is bone at reduced alpha, which is why the greys never drift apart —
-     * mixing a warm gray with a cool one is one of the fastest ways to make an interface
-     * look assembled from parts.
-     *
-     * Off-black, never #000: pure black flattens the shadows under the bridge card and makes
-     * the page feel like a terminal rather than a product. */
-    --obsidian: 228 16% 4%;
-    --obsidian-raised: 228 14% 7%;
-    --obsidian-sunken: 228 20% 3%;
-    --bone: 40 22% 96%;
-
-    /* Two functional hues, used only to say something the copy cannot say alone: a transfer
-       is confirmed, or a transfer failed. Both are desaturated well below the point where
-       they read as neon. Neither is ever used decoratively. */
-    --signal: 158 52% 60%;
-    --alarm: 10 68% 68%;
+    color-scheme: dark;
+    --page: #0b0c0f;
+    --card: #16181c;
+    --field: #1f2227;
+    --line: #2c3036;
+    --text: #f4f5f7;
+    --text-2: #9aa1ab;
+    --accent: #4c8df6;
+    --error: #f97066;
+    --ok: #32d583;
+    --stamp: #32d583;
+    --shadow: 0 12px 32px -16px rgb(0 0 0 / 0.6);
+    --obsidian: 225 15.4% 5.1%;
+    --obsidian-raised: 220 12% 9.8%;
+    --obsidian-sunken: 217.5 11.4% 13.7%;
+    --bone: 220 15.8% 96.3%;
+    --signal: 149.8 66% 51.6%;
+    --alarm: 4.1 92.5% 68.8%;
+    /* Secondary text is drawn as --bone at an alpha; this lifts it to pass contrast. */
+    --bone-boost: 1.3;
+  }
+  @media (prefers-color-scheme: light) {
+    :root:not([data-theme="dark"]) {
+      color-scheme: light;
+      --page: #f3f4f6;
+      --card: #ffffff;
+      --field: #f3f4f6;
+      --line: #e2e5e9;
+      --text: #0b0d10;
+      --text-2: #5a616c;
+      --accent: #2775ca;
+      --error: #d92d20;
+      --ok: #12a150;
+      --stamp: #067647;
+      --shadow: 0 12px 32px -16px rgb(16 24 40 / 0.16);
+      --obsidian: 220 14.3% 95.9%;
+      --obsidian-raised: 0 0% 100%;
+      --obsidian-sunken: 220 14.3% 95.9%;
+      --bone: 216 18.5% 5.3%;
+      --bone-boost: 1.45;
+      --signal: 155 90.3% 24.3%;
+      --alarm: 4.2 74.3% 44%;
+    }
+  }
+  :root[data-theme="light"] {
+    color-scheme: light;
+    --page: #f3f4f6;
+    --card: #ffffff;
+    --field: #f3f4f6;
+    --line: #e2e5e9;
+    --text: #0b0d10;
+    --text-2: #5a616c;
+    --accent: #2775ca;
+    --error: #d92d20;
+    --ok: #12a150;
+    --stamp: #067647;
+    --shadow: 0 12px 32px -16px rgb(16 24 40 / 0.16);
+    --obsidian: 220 14.3% 95.9%;
+    --obsidian-raised: 0 0% 100%;
+    --obsidian-sunken: 220 14.3% 95.9%;
+    --bone: 216 18.5% 5.3%;
+    --bone-boost: 1.45;
+    --signal: 155 90.3% 24.3%;
+    --alarm: 4.2 74.3% 44%;
   }
 
   html {
     scroll-behavior: smooth;
-    /* iOS Safari paints its overscroll gutter from this, not from `body`. */
-    background-color: hsl(var(--obsidian));
+    /* iOS Safari paints its overscroll gutter from this, not from `body`. Flat: no glow, no grid. */
+    background-color: var(--page);
   }
 
   body {
-    background-color: hsl(var(--obsidian));
+    background-color: var(--page);
+    color: var(--text);
     text-rendering: optimizeLegibility;
   }
 
@@ -44,11 +96,10 @@
     font-feature-settings: "tnum";
   }
 
-  /* Visible focus for keyboard users on every interactive element. Accessibility
-     requirement, not a preference. Bone rather than the accent so it stays legible on the
-     accent-coloured surfaces too. */
+  /* Visible focus for keyboard users on every interactive element, in the one accent colour.
+     Accessibility requirement, not a preference. */
   :where(a, button, input, select, textarea, [tabindex]):focus-visible {
-    outline: 2px solid hsl(var(--bone) / 0.8);
+    outline: 2px solid var(--accent);
     outline-offset: 3px;
     border-radius: 8px;
   }
@@ -78,11 +129,11 @@
     background-image: repeating-linear-gradient(
       104deg,
       transparent 0 13px,
-      hsl(var(--bone) / 0.045) 13px 15px,
+      hsl(var(--bone) / calc(0.045 * var(--bone-boost, 1))) 13px 15px,
       transparent 15px 24px,
-      hsl(var(--bone) / 0.025) 24px 27px,
+      hsl(var(--bone) / calc(0.025 * var(--bone-boost, 1))) 24px 27px,
       transparent 27px 38px,
-      hsl(var(--bone) / 0.035) 38px 41px
+      hsl(var(--bone) / calc(0.035 * var(--bone-boost, 1))) 38px 41px
     );
   }
 
@@ -90,9 +141,9 @@
   .rail-stripes {
     background-image: repeating-linear-gradient(
       90deg,
-      hsl(var(--bone) / 0.28) 0 2px,
+      hsl(var(--bone) / calc(0.28 * var(--bone-boost, 1))) 0 2px,
       transparent 2px 7px,
-      hsl(var(--bone) / 0.16) 7px 8px,
+      hsl(var(--bone) / calc(0.16 * var(--bone-boost, 1))) 7px 8px,
       transparent 8px 16px
     );
   }
@@ -120,7 +171,7 @@
    * is styled here by element rather than by class. Same rules as the bridge: one neutral at varying
    * alpha, Geist, tight display headings, and tables that read like the fee breakdown. */
   .prose-x {
-    color: hsl(var(--bone) / 0.62);
+    color: hsl(var(--bone) / calc(0.62 * var(--bone-boost, 1)));
     font-size: 0.9375rem;
     line-height: 1.7;
   }
@@ -138,7 +189,7 @@
   .prose-x h1 + p {
     margin-top: 1.25rem;
     font-size: 1.0625rem;
-    color: hsl(var(--bone) / 0.55);
+    color: hsl(var(--bone) / calc(0.55 * var(--bone-boost, 1)));
   }
   .prose-x h2 {
     margin-top: 2.4em;
@@ -151,19 +202,19 @@
   }
   .prose-x h3 {
     margin-top: 1.8em;
-    color: hsl(var(--bone) / 0.9);
+    color: hsl(var(--bone) / calc(0.9 * var(--bone-boost, 1)));
     font-size: 1rem;
     font-weight: 600;
     scroll-margin-top: 6rem;
   }
   .prose-x strong {
-    color: hsl(var(--bone) / 0.9);
+    color: hsl(var(--bone) / calc(0.9 * var(--bone-boost, 1)));
     font-weight: 600;
   }
   .prose-x a {
     color: hsl(var(--bone));
     text-decoration: underline;
-    text-decoration-color: hsl(var(--bone) / 0.3);
+    text-decoration-color: hsl(var(--bone) / calc(0.3 * var(--bone-boost, 1)));
     text-underline-offset: 3px;
     transition: text-decoration-color 400ms cubic-bezier(0.32, 0.72, 0, 1);
   }
@@ -184,12 +235,12 @@
     margin-top: 0.45em;
   }
   .prose-x li::marker {
-    color: hsl(var(--bone) / 0.3);
+    color: hsl(var(--bone) / calc(0.3 * var(--bone-boost, 1)));
   }
   .prose-x code {
     font-family: var(--font-geist-mono), ui-monospace, monospace;
     font-size: 0.8125em;
-    color: hsl(var(--bone) / 0.8);
+    color: hsl(var(--bone) / calc(0.8 * var(--bone-boost, 1)));
     word-break: break-all;
   }
   .prose-x table {
@@ -198,8 +249,8 @@
     border-spacing: 0;
     overflow: hidden;
     border-radius: 1.125rem;
-    background: hsl(var(--bone) / 0.03);
-    box-shadow: inset 0 0 0 1px hsl(var(--bone) / 0.08);
+    background: hsl(var(--bone) / calc(0.03 * var(--bone-boost, 1)));
+    box-shadow: inset 0 0 0 1px hsl(var(--bone) / calc(0.08 * var(--bone-boost, 1)));
     font-size: 0.8125rem;
     font-variant-numeric: tabular-nums;
   }
@@ -210,7 +261,7 @@
     vertical-align: top;
   }
   .prose-x th {
-    color: hsl(var(--bone) / 0.45);
+    color: hsl(var(--bone) / calc(0.45 * var(--bone-boost, 1)));
     font-size: 0.6875rem;
     font-weight: 500;
     letter-spacing: 0.1em;
@@ -221,10 +272,10 @@
   }
   .prose-x tr + tr td,
   .prose-x thead + tbody tr:first-child td {
-    border-top: 1px solid hsl(var(--bone) / 0.06);
+    border-top: 1px solid hsl(var(--bone) / calc(0.06 * var(--bone-boost, 1)));
   }
   .prose-x td:first-child {
-    color: hsl(var(--bone) / 0.85);
+    color: hsl(var(--bone) / calc(0.85 * var(--bone-boost, 1)));
     font-weight: 500;
     white-space: nowrap;
   }
@@ -235,5 +286,420 @@
     .prose-x td:first-child {
       white-space: normal;
     }
+  }
+}
+
+@layer components {
+  /* ## The send screen (reports/standout/mockups/f.html, signed off 2026-12-14)
+   *
+   * From and To are two tiles with a zebra crossing between them, and a stream of USDC coins runs
+   * From -> To across it. Below 480px the tiles sit side by side and the crossing takes the whole
+   * card width under them. Under reduced motion the coins stand still in a row; on a hidden tab the
+   * stream pauses. */
+  .hop {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 64px minmax(0, 1fr);
+    column-gap: 4px;
+    align-items: end;
+  }
+  .hop-tile {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    height: 56px;
+    padding: 0 12px;
+    border-radius: 1.125rem;
+    text-align: left;
+    background: var(--field);
+    border: 1px solid var(--line);
+    transition: background 0.3s cubic-bezier(0.32, 0.72, 0, 1), transform 0.3s
+      cubic-bezier(0.32, 0.72, 0, 1), border-color 0.3s;
+  }
+  .hop-tile:hover,
+  .hop-tile[aria-expanded="true"] {
+    background: var(--line);
+  }
+  .hop-tile[aria-expanded="true"] {
+    border-color: var(--accent);
+  }
+  .hop-tile:active {
+    transform: scale(0.99);
+  }
+  .hop-tile:disabled {
+    cursor: default;
+    transform: none;
+  }
+  .hop-tile .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 1rem;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+  }
+  .hop-tile .chev {
+    flex: none;
+    width: 16px;
+    height: 16px;
+    transition: transform 0.2s cubic-bezier(0.32, 0.72, 0, 1);
+  }
+  .hop-tile:hover .chev {
+    color: var(--accent);
+  }
+  .hop-tile[aria-expanded="true"] .chev {
+    transform: rotate(180deg);
+  }
+  .hop-road {
+    position: relative;
+    height: 56px;
+    overflow: hidden;
+    pointer-events: none;
+  }
+  .hop-road::before {
+    content: "";
+    position: absolute;
+    inset: 15px 5px;
+    background: repeating-linear-gradient(90deg, var(--line) 0 6px, transparent 6px 12px);
+    transform: skewX(-14deg);
+  }
+  .hop-road i {
+    position: absolute;
+    left: 0;
+    top: 50%;
+    width: calc(100% - 14px);
+    height: 14px;
+    margin-top: -7px;
+    transform: translateX(calc(var(--i) * 25%));
+  }
+  .hop-road img {
+    display: block;
+    width: 14px;
+    height: 14px;
+  }
+  /* Five coins, 2.8s each, a fifth apart: the loop has no seam. */
+  .hop-road.flow i {
+    animation: coin-flow 2.8s linear calc(var(--i) * 0.56s) infinite backwards;
+  }
+  .hop-road.still i {
+    animation-play-state: paused;
+  }
+  @keyframes coin-flow {
+    0% {
+      transform: translateX(0);
+      opacity: 0;
+    }
+    14%,
+    86% {
+      opacity: 1;
+    }
+    100% {
+      transform: translateX(100%);
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .hop-road.flow i {
+      animation: none !important;
+      opacity: 1;
+    }
+  }
+  @media (min-width: 560px) {
+    .hop {
+      grid-template-columns: minmax(0, 1fr) 112px minmax(0, 1fr);
+    }
+  }
+  @media (max-width: 479px) {
+    .hop {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      column-gap: 8px;
+    }
+    .hop > :not(.hop-road) {
+      grid-row: 1;
+    }
+    .hop-road {
+      grid-row: 2;
+      grid-column: 1 / -1;
+      height: 28px;
+      margin-top: 6px;
+    }
+    .hop-road::before {
+      inset: 5px 6px;
+    }
+    .hop-tile {
+      height: 52px;
+      padding: 0 10px;
+    }
+  }
+  /* The narrowest phones: give the names the room, so "Stellar" is not cut to "Ste…". */
+  @media (max-width: 379px) {
+    .hop {
+      margin-inline: -8px;
+      column-gap: 6px;
+    }
+    .hop-tile {
+      gap: 6px;
+      padding: 0 8px;
+    }
+    .hop-tile .name {
+      font-size: 0.9375rem;
+    }
+    .hop-tile .chev {
+      width: 14px;
+      height: 14px;
+    }
+  }
+
+  /* Phones: the send form's main action sticks to the bottom of the screen while the form is in
+     view, so Continue is never below the fold. The id beats the button's own "relative" class. */
+  @media (max-width: 719px) {
+    #bridge button[data-cta] {
+      position: sticky;
+      bottom: 12px;
+      z-index: 10;
+      box-shadow: 0 12px 32px -12px rgb(16 24 40 / 0.35);
+    }
+  }
+
+  /* The network list: a sheet from the bottom on phones, a popover under its tile from 720px. */
+  .net-list {
+    display: none;
+    flex-direction: column;
+    position: fixed;
+    inset: auto 0 0 0;
+    width: 100%;
+    max-width: 100%;
+    height: 80dvh;
+    max-height: 80dvh;
+    margin: 0;
+    padding: 14px 8px 0;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 1.5rem 1.5rem 0 0;
+    background: var(--card);
+    color: var(--text);
+    box-shadow: var(--shadow);
+  }
+  .net-list[open] {
+    display: flex;
+  }
+  .net-list::backdrop {
+    background: rgb(0 0 0 / 0.45);
+  }
+  .net-list.pop {
+    position: absolute;
+    inset: auto;
+    width: 320px;
+    height: auto;
+    padding: 8px 2px 0;
+    border-radius: 18px;
+  }
+  .net-list.pop::backdrop {
+    background: none;
+  }
+  .net-list.pop .net-head {
+    display: none;
+  }
+}
+
+/* site chrome (footer, nav)
+ *
+ * Copied from the signed-off mockup (reports/standout/mockups/site.css: .menu, .bars, .drop, .mega).
+ * The rest of the nav and footer is Tailwind in components/site; this is only what utilities can't
+ * say neatly: the skewed menu bars, the striped menu rows and the giant wordmark at the foot. */
+:root {
+  --chrome-hover: #dde0e5;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) {
+    --chrome-hover: #2a2e35;
+  }
+}
+:root[data-theme="light"] {
+  --chrome-hover: #2a2e35;
+}
+
+.site-menu summary::-webkit-details-marker {
+  display: none;
+}
+.site-menu .site-menu-shut,
+.site-menu[open] .site-menu-open {
+  display: none;
+}
+.site-menu[open] .site-menu-shut {
+  display: inline;
+}
+.site-bars {
+  position: relative;
+  width: 20px;
+  height: 14px;
+  flex: none;
+}
+.site-bars i {
+  position: absolute;
+  left: 0;
+  width: 20px;
+  height: 2.6px;
+  background: currentColor;
+  transform: skewX(-24deg);
+  transition: transform 0.45s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.2s
+    cubic-bezier(0.32, 0.72, 0, 1);
+}
+.site-bars i:nth-child(1) {
+  top: 0;
+}
+.site-bars i:nth-child(2) {
+  top: 5.7px;
+}
+.site-bars i:nth-child(3) {
+  top: 11.4px;
+}
+.site-menu[open] .site-bars i:nth-child(1) {
+  transform: translateY(5.7px) rotate(45deg);
+}
+.site-menu[open] .site-bars i:nth-child(2) {
+  opacity: 0;
+  transform: scaleX(0.2);
+}
+.site-menu[open] .site-bars i:nth-child(3) {
+  transform: translateY(-5.7px) rotate(-45deg);
+}
+/* Placed against the nav pill (the nearest positioned box), so it spans the whole pill. */
+.site-drop {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 64px;
+  padding: 8px;
+  border-radius: 26px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  max-height: calc(100dvh - 100px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  color: var(--text);
+}
+.site-drop ul {
+  list-style: none;
+}
+.site-drop li {
+  border-bottom: 1px solid var(--line);
+}
+.site-drop li:last-child {
+  border: 0;
+}
+.site-drop a {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 50px;
+  padding: 0 14px;
+  border-radius: 14px;
+  font-size: 1.0625rem;
+  font-weight: 550;
+  text-decoration: none;
+}
+.site-drop a::before {
+  content: "";
+  width: 6px;
+  height: 20px;
+  flex: none;
+  background: var(--line);
+  transform: skewX(-14deg);
+}
+.site-drop a[aria-current="page"] {
+  background: var(--field);
+}
+.site-drop a[aria-current="page"]::before {
+  background: var(--accent);
+  width: 12px;
+}
+.site-drop a small {
+  margin-left: auto;
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--text-2);
+}
+@keyframes site-row {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+}
+.site-menu[open] .site-drop li {
+  animation: site-row 0.45s cubic-bezier(0.32, 0.72, 0, 1) both;
+}
+.site-drop li:nth-child(2) {
+  animation-delay: 0.03s;
+}
+.site-drop li:nth-child(3) {
+  animation-delay: 0.06s;
+}
+.site-drop li:nth-child(4) {
+  animation-delay: 0.09s;
+}
+.site-drop li:nth-child(5) {
+  animation-delay: 0.12s;
+}
+.site-drop li:nth-child(n + 6) {
+  animation-delay: 0.15s;
+}
+.site-themer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 8px 4px 14px;
+  margin-top: 4px;
+  font-size: 0.875rem;
+  color: var(--text-2);
+  border-top: 1px solid var(--line);
+}
+
+/* From 720px the footer groups stand open before any script runs (FooterGroupsOpener then sets
+ * `open` for browsers without ::details-content). */
+@media (min-width: 720px) {
+  @supports selector(::details-content) {
+    footer details[data-group]::details-content {
+      content-visibility: visible;
+    }
+  }
+}
+
+/* The word Xebra at the very foot of the page, in the line colour, cut off at its baseline. */
+.site-mega {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 0.08em;
+  height: 0.66em;
+  margin-top: 18px;
+  overflow: hidden;
+  font-size: clamp(5.2rem, 27vw, 19rem);
+  font-weight: 700;
+  letter-spacing: -0.065em;
+  line-height: 0.78;
+  color: var(--line);
+  white-space: nowrap;
+  user-select: none;
+}
+/* The word is drawn by CSS: decoration, so it is not page text for readers or contrast checks. */
+.site-mega-word::before {
+  content: "Xebra";
+}
+.site-mega svg {
+  height: 0.74em;
+  width: auto;
+  flex: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .site-bars i,
+  .site-menu[open] .site-drop li {
+    animation: none;
+    transition: none;
   }
 }

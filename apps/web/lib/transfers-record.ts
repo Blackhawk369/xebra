@@ -31,6 +31,10 @@ export interface RecordedTransfer {
   /** USDC sent, when the chain says it (EVM fee payments do not). */
   amount: number | null;
   xebraFee: number | null;
+  /** Circle's delivery fee, when the record read it. */
+  circleFee: number | null;
+  /** The wallet that sent it, when the chain says it (a G…/C… account on Stellar, 0x… elsewhere). */
+  sender?: string;
 }
 
 export interface Totals {
@@ -96,6 +100,8 @@ export function parseRecord(raw: unknown): TransfersRecord | null {
       at,
       amount: num(t.amount),
       xebraFee: num(t.xebraFee),
+      circleFee: num(t.circleFee),
+      ...(str(t.sender) ? { sender: str(t.sender) as string } : {}),
     });
   }
   transfers.sort((a, b) => b.at.localeCompare(a.at));

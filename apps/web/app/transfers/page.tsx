@@ -10,6 +10,9 @@ import {
   TRANSFERS_RECORD_PATH,
   recordResultFrom,
 } from "../../lib/transfers-record";
+import { finishHref } from "./finish-link";
+import { receiptHref } from "./receipt";
+import { sourcesOff } from "./sources-off";
 
 // The record is rewritten through the day; read it again every ten minutes.
 export const revalidate = 600;
@@ -95,7 +98,7 @@ export default async function Page() {
                 take some hours.
               </p>
             ) : (
-              <TransferList transfers={result.record.transfers} />
+              <TransferList transfers={result.record.transfers} off={sourcesOff()} />
             )}
 
             {Object.entries(result.record.contracts)
@@ -184,9 +187,22 @@ function Stat({ label, value }: { label: string; value: string }) {
   );
 }
 
-function TransferList({ transfers }: { transfers: RecordedTransfer[] }) {
+function TransferList({
+  transfers,
+  off,
+}: { transfers: RecordedTransfer[]; off: ReadonlySet<string> }) {
+  const finish = (t: RecordedTransfer) => finishHref(t, off);
   return (
     <div className="mt-10">
+      {transfers.some((t) => finish(t)) && (
+        <p className="mb-8 max-w-[65ch] text-sm leading-relaxed text-pretty text-ink2">
+          This list does not record every delivery, so a row with only one transaction may already
+          have arrived. If it has not,{" "}
+          <span className="font-medium text-bone">Finish it yourself</span> opens the page that
+          completes it from your own wallet: once Circle signs a transfer, anyone can finish it. If
+          it already arrived, that page says so before you sign anything.
+        </p>
+      )}
       {/* Wide screens: a table. */}
       <table className="hidden w-full text-left text-sm md:table">
         <thead>
@@ -203,12 +219,17 @@ function TransferList({ transfers }: { transfers: RecordedTransfer[] }) {
           {transfers.map((t) => (
             <tr key={t.id} className="text-bone/80">
               <td className="py-3 pr-4 whitespace-nowrap text-bone/60">{when(t.at)}</td>
-              <td className="py-3 pr-4">{route(t)}</td>
+              <td className="py-3 pr-4">
+                <Link href={receiptHref(t)} className={ROUTE_LINK}>
+                  {route(t)}
+                </Link>
+              </td>
               <td className="py-3 text-right font-mono tabular-nums">{usdc(t.amount) ?? "-"}</td>
               <td className="py-3 text-right font-mono tabular-nums">{usdc(t.xebraFee) ?? "-"}</td>
               <td className="py-3 pl-6 text-bone/60">{proofLabel(t)}</td>
               <td className="py-3 whitespace-nowrap">
                 <TxLinks t={t} />
+                <FinishLink href={finish(t)} className="mt-2 flex w-fit" />
               </td>
             </tr>
           ))}
@@ -219,7 +240,11 @@ function TransferList({ transfers }: { transfers: RecordedTransfer[] }) {
       <ul className="space-y-6 md:hidden">
         {transfers.map((t) => (
           <li key={t.id} className="border-l border-bone/15 pl-4 text-sm">
-            <p className="text-bone">{route(t)}</p>
+            <p className="text-bone">
+              <Link href={receiptHref(t)} className={ROUTE_LINK}>
+                {route(t)}
+              </Link>
+            </p>
             <p className="mt-1 font-mono tabular-nums text-bone/80">
               {usdc(t.amount) ? `${usdc(t.amount)} USDC` : "Amount not on chain"}
               {usdc(t.xebraFee) ? `, fee ${usdc(t.xebraFee)}` : ""}
@@ -230,6 +255,7 @@ function TransferList({ transfers }: { transfers: RecordedTransfer[] }) {
             <p className="mt-1">
               <TxLinks t={t} />
             </p>
+            <FinishLink href={finish(t)} className="mt-3 flex w-full sm:w-fit" />
           </li>
         ))}
       </ul>
@@ -243,6 +269,10 @@ function route(t: RecordedTransfer): string {
   return to ? `${from} to ${to}` : `From ${from}`;
 }
 
+/** The route opens the transfer's receipt. */
+const ROUTE_LINK =
+  "inline-flex min-h-6 items-center underline decoration-line underline-offset-4 hover:decoration-current";
+
 const LINK =
   "font-mono text-xs text-signal underline underline-offset-2 focus-visible:outline focus-visible:outline-1 focus-visible:outline-offset-2 focus-visible:outline-signal";
 
@@ -255,12 +285,28 @@ function TxLinks({ t }: { t: RecordedTransfer }) {
       </a>
       {t.deliveryTx && t.deliveryTxUrl ? (
         <>
-          <span className="px-1.5 text-xs text-bone/35">then</span>
+          <span className="px-1.5 text-xs text-bone/55">then</span>
           <a href={t.deliveryTxUrl} target="_blank" rel="noopener noreferrer" className={LINK}>
             {short(t.deliveryTx)}
           </a>
         </>
       ) : null}
     </>
+  );
+}
+
+/**
+ * The way into `/claim` for a transfer whose delivery the record has not seen. A link, not a
+ * button: it opens the claim page, which checks with Circle and the chain before anything is signed.
+ */
+function FinishLink({ href, className }: { href: string | null; className: string }) {
+  if (!href) return null;
+  return (
+    <Link
+      href={href}
+      className={`${className} min-h-11 items-center justify-center whitespace-nowrap rounded-full border border-line bg-field px-4 text-sm font-semibold text-bone transition-colors duration-400 ease-haptic hover:bg-line active:translate-y-px focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-signal`}
+    >
+      Finish it yourself
+    </Link>
   );
 }

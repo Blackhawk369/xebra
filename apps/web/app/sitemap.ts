@@ -15,6 +15,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     changeFrequency: "weekly",
     priority: 0.6,
   }));
+  // The terms and privacy pages: rarely changed, rarely the page anyone searches for.
+  const legal: MetadataRoute.Sitemap = ["/terms", "/privacy"].map((path) => ({
+    url: absoluteUrl(path),
+    lastModified: "2026-12-14",
+    changeFrequency: "yearly",
+    priority: 0.2,
+  }));
   const indexed = docs.filter((d) => !d.route || isIndexedRoute(d.route));
   const written: MetadataRoute.Sitemap = indexed.map((d) => ({
     url: absoluteUrl(d.path),
@@ -22,5 +29,5 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     changeFrequency: d.section === "routes" ? "weekly" : "monthly",
     priority: d.path === "/" ? 1 : d.section === "routes" ? 0.7 : 0.8,
   }));
-  return [...written, ...screens];
+  return [...written, ...screens, ...legal];
 }

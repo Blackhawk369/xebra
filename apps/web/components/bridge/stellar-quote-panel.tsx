@@ -27,9 +27,9 @@ export function QuotePanel({
 }) {
   if (!hasAddress) {
     return (
-      <div className="mt-6 flex items-center justify-center gap-2.5 rounded-tray border border-dashed border-bone/[0.09] px-4 py-6 text-center">
+      <div className="mt-5 flex items-center justify-center gap-2.5 rounded-tray border border-dashed border-line px-4 py-4 text-center">
         <XebraMark className="h-4 w-4 text-bone/25" />
-        <p className="text-[0.8125rem] text-bone/35">Connect a wallet to see the fee breakdown.</p>
+        <p className="text-[0.8125rem] text-ink2">Connect a wallet to see the fee breakdown.</p>
       </div>
     );
   }

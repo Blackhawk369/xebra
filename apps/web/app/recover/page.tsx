@@ -97,7 +97,7 @@ export default function RecoverPage() {
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-lg flex-col gap-6">
+    <main id="content" className="mx-auto flex w-full max-w-lg flex-col gap-6">
       <header>
         <h1 className="text-2xl font-semibold tracking-tight text-bone">
           Recover a stranded transfer
