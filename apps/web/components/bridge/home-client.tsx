@@ -4,11 +4,15 @@ import {
   type DeepLink,
   EVM_CHAINS,
   type EvmChainId,
+  evmDestinationsFrom,
+  evmSendsToStellar,
+  evmSendsToSui,
   evmSources,
   hasDeepLink,
   isEvmChainId,
   isHyperliquidDestination,
   parseDeepLink,
+  stellarDestinations,
 } from "@xebra/sdk/core";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -17,11 +21,10 @@ import { recallSuiEvm } from "../../app/sui/sui-evm";
 import { env, isCctpRailConfigured } from "../../lib/env";
 import { recallHyperliquidTransfer } from "../../lib/hyperliquid/client";
 import { nextPollDelay } from "../../lib/poll-backoff";
+import type { Ends, RouteMap } from "../../lib/route-map";
 import { SiteFooter } from "../site/site-footer";
 import { TopBar } from "../site/top-bar";
-import { Eyebrow } from "../ui/badge";
 import { GlassCard } from "../ui/glass-card";
-import { Fingerprint, Spark, Vault } from "../ui/icons";
 import { Notice } from "../ui/notice";
 import { Reveal } from "../ui/reveal";
 import { useWallets } from "../wallet/wallet-provider";
@@ -31,10 +34,11 @@ import {
   isDestination as isAptosDestination,
   recallAptosTransfer,
 } from "./aptos-bridge-form";
-import { CHAIN_NAMES, type Chain } from "./chain-glyph";
-import { ChainPicker, PickerLabel } from "./chain-picker";
 import { EvmBridgeForm } from "./evm-bridge-form";
 import { HyperliquidBridgeForm, type HyperliquidSourceConfig } from "./hyperliquid-bridge-form";
+import { MyTransfers } from "./my-transfers";
+import { ReceiverEcho, useSavedReceiver } from "./send-receiver";
+import { SendTiles } from "./send-tiles";
 import {
   SolanaBridgeForm,
   type SolanaSourceConfig,
@@ -406,23 +410,79 @@ export function HomeClient({ children }: { children?: React.ReactNode }) {
   // A link speaks for the source it named (Stellar when it named none).
   const prefill = link && (link.from ?? "stellar") === from ? link : null;
 
-  const sourcePicker = manyRoutes ? (
+  // Every route this deployment offers: source -> where it sends. Built from the same config the
+  // forms read, so the From and To lists never offer what a form would refuse. A form that knows
+  // better (the Stellar one reads which chains its contract has committed) reports its live list,
+  // which replaces the configured one.
+  const [liveOptions, setLiveOptions] = useState<Record<string, readonly string[]>>({});
+  const reportOptions = useCallback((source: string, ids: readonly string[]) => {
+    setLiveOptions((cur) => {
+      const was = cur[source];
+      if (was && was.length === ids.length && was.every((v, i) => v === ids[i])) return cur;
+      return { ...cur, [source]: [...ids] };
+    });
+  }, []);
+  const routeMap = useMemo<RouteMap>(() => {
+    const m: Record<string, readonly string[]> = {
+      stellar: [
+        ...stellarDestinations({
+          arcEnabled: env.arcEnabled,
+          sendsTo: env.stellarSendsTo,
+          committed: null,
+          sui: false,
+        }).map((d) => d.id),
+        ...env.stellarSendsTo,
+        ...(env.stellarToSui ? ["sui"] : []),
+      ].filter((v, i, a) => a.indexOf(v) === i),
+    };
+    if (sui) m.sui = ["stellar", ...sui.evm, ...(sui.solana ? ["solana"] : [])];
+    if (solana) m.solana = [...(solana.stellar ? ["stellar"] : []), ...solana.evm];
+    if (aptos) m.aptos = [...aptos.destinations];
+    if (hyperliquid) m.hyperliquid = [...hyperliquid.destinations];
+    for (const id of evmSources(env.evmRoutes)) {
+      m[id] = [
+        ...evmDestinationsFrom(id, env.evmRoutes),
+        ...(evmSendsToStellar(id, env.evmRoutes) ? ["stellar"] : []),
+        ...(evmSendsToSui(id, env.evmRoutes) ? ["sui"] : []),
+      ];
+    }
+    for (const [source, ids] of Object.entries(liveOptions)) if (m[source]) m[source] = ids;
+    return m;
+  }, [sui, solana, aptos, hyperliquid, liveOptions]);
+
+  // Where the money goes. The form for `from` owns the real value (a saved transfer or a link can
+  // set it); it reports it here, and the To tile sends picks back down.
+  const [to, setTo] = useState<string>(() => routeMap.stellar?.[0] ?? "solana");
+  const ends: Ends = { from, to };
+  const onEnds = (next: Ends) => {
+    linkSettled.current = true;
+    if (next.from !== from) {
+      setFrom(next.from as SourceId);
+      setLink(null);
+    }
+    setTo(next.to);
+  };
+  const formRoute = {
+    to,
+    onToChange: setTo,
+    onOptions: (ids: readonly string[]) => reportOptions(from, ids),
+  };
+
+  // The receiver the form has on screen, for the lede: "Kofi's Stellar wallet needs…".
+  const [receiver, setReceiver] = useState<{ to: string; address: string } | null>(null);
+  const echoed = receiver && receiver.to === ends.to ? receiver : null;
+  const who = useSavedReceiver(echoed?.to ?? "", echoed?.address ?? "").name;
+  const whose = who ? `${who}'s` : "their";
+  const senders = useMemo(
+    () => Object.values(connections).flatMap((c) => (c ? [c.address] : [])),
+    [connections],
+  );
+
+  const sourcePicker = (
     <div className="mb-6">
-      <PickerLabel>Send from</PickerLabel>
-      <ChainPicker<Chain>
-        legend="Source chain"
-        name="source-chain"
-        options={sources.map((id) => ({ id, name: CHAIN_NAMES[id] }))}
-        value={from}
-        onChange={(id) => {
-          linkSettled.current = true;
-          setFrom(id as SourceId);
-          setLink(null);
-        }}
-        disabled={busy}
-      />
+      <SendTiles map={routeMap} ends={ends} onChange={onEnds} disabled={busy} />
     </div>
-  ) : null;
+  );
 
   return (
     <>
@@ -433,33 +493,17 @@ export function HomeClient({ children }: { children?: React.ReactNode }) {
         onConnect={connect}
       />
 
-      <main className="mx-auto w-full max-w-xl px-4 pt-16 sm:px-5 sm:pt-24">
-        <Reveal as="header" className="px-1">
-          <Eyebrow>
-            {manyRoutes ? "Native USDC · Circle CCTP" : "Native USDC · from Stellar"}
-          </Eyebrow>
-          <h1 className="mt-6 text-display font-semibold text-bone [text-wrap:balance]">
-            {manyRoutes ? "Burned here." : "Two chains."}
-            <br />
-            <span className="text-bone/45">{manyRoutes ? "Minted there." : "One signature."}</span>
+      <main id="content" className="mx-auto w-full max-w-xl px-3 pb-10 pt-[18px]">
+        <header>
+          <h1 className="px-2 text-[1.5rem] font-semibold leading-[1.12] tracking-[-0.03em] text-ink [text-wrap:balance] md:text-[2rem]">
+            Send dollars to a friend
           </h1>
-          <p className="mt-6 max-w-[36ch] text-[0.9375rem] leading-relaxed text-bone/45">
-            {manyRoutes ? (
-              "Xebra is a bridge for native USDC. Circle burns it on the chain you send from and mints the same dollars on the one you send to."
-            ) : (
-              <>
-                Circle burns your USDC on Stellar and mints the same dollars on{" "}
-                {env.stellarSendsTo.length > 0
-                  ? "the chain you choose"
-                  : env.arcEnabled
-                    ? "Solana or Arc"
-                    : "Solana"}
-                .
-              </>
-            )}{" "}
-            No wrapped asset, no bridge token, and nobody holds your funds in between.
+          <p className="px-2 pt-1 text-sm text-ink2 [text-wrap:pretty] md:text-[0.9375rem]">
+            {ends.to === "stellar"
+              ? `${who ? whose : "Their"} Stellar wallet needs to have USDC added.`
+              : `Plain USDC arrives in ${whose} wallet.`}
           </p>
-        </Reveal>
+        </header>
 
         {from === "stellar" && !isCctpRailConfigured && (
           <Reveal delay={80} className="mt-10">
@@ -470,125 +514,137 @@ export function HomeClient({ children }: { children?: React.ReactNode }) {
           </Reveal>
         )}
 
-        <Reveal delay={140} className="mt-12">
-          <GlassCard id="bridge" labelledBy="bridge-heading" className="scroll-mt-24">
-            {prefill && (
-              <Notice tone="info" title="Filled in from a link" className="mb-6">
-                Check the amount and the recipient address before you sign. Nothing is sent until
-                you approve it in your wallet.
-              </Notice>
-            )}
-            {aptosFailed && aptosTransfer && from !== "aptos" && (
-              <div className="mb-6">
-                <FailedConfigNotice
-                  chain="Aptos"
-                  tx={aptosTransfer.tx}
-                  claimHref={aptosClaimHref(aptosTransfer.tx)}
-                />
-              </div>
-            )}
-            {suiFailed && suiDigest && from !== "sui" && (
-              <div className="mb-6">
-                <FailedConfigNotice
-                  chain="Sui"
-                  tx={suiDigest}
-                  claimHref={suiClaimHref(suiDigest)}
-                />
-              </div>
-            )}
-            {solanaFailed && solanaTransfer && from !== "solana" && (
-              <div className="mb-6">
-                <FailedConfigNotice
-                  chain="Solana"
-                  tx={solanaTransfer.tx}
-                  claimHref={solanaClaimHref(solanaTransfer.tx)}
-                />
-              </div>
-            )}
-            {from === "stellar" ? (
-              <StellarBridgeForm
-                sourcePicker={sourcePicker}
-                onBusyChange={setBusy}
-                prefill={prefill}
-              />
-            ) : from === "sui" && sui ? (
-              <SuiTransfer
-                embedded
-                maxUsdc={sui.maxUsdc}
-                relayerEnabled={sui.relayer}
-                evmDestinations={sui.evm}
-                solana={sui.solana}
-                sourcePicker={sourcePicker}
-                onBusyChange={setBusy}
-              />
-            ) : from === "sui" ? (
-              suiFailed && suiDigest ? (
-                <div className="px-5 py-6 sm:px-6">
-                  {sourcePicker}
-                  <FailedConfigNotice
-                    chain="Sui"
-                    tx={suiDigest}
-                    claimHref={suiClaimHref(suiDigest)}
-                  />
-                </div>
-              ) : null
-            ) : from === "solana" && solana ? (
-              <SolanaBridgeForm
-                config={solana}
-                sourcePicker={sourcePicker}
-                onBusyChange={setBusy}
-                prefill={prefill}
-              />
-            ) : from === "solana" ? (
-              solanaFailed && solanaTransfer ? (
-                <div className="px-5 py-6 sm:px-6">
-                  {sourcePicker}
-                  <FailedConfigNotice
-                    chain="Solana"
-                    tx={solanaTransfer.tx}
-                    claimHref={solanaClaimHref(solanaTransfer.tx)}
-                  />
-                </div>
-              ) : null
-            ) : from === "hyperliquid" ? (
-              hyperliquid ? (
-                <HyperliquidBridgeForm
-                  config={hyperliquid}
-                  sourcePicker={sourcePicker}
-                  onBusyChange={setBusy}
-                />
-              ) : null
-            ) : from === "aptos" && aptos ? (
-              <AptosBridgeForm source={aptos} sourcePicker={sourcePicker} onBusyChange={setBusy} />
-            ) : from === "aptos" ? (
-              aptosFailed && aptosTransfer ? (
-                <div className="px-5 py-6 sm:px-6">
-                  {sourcePicker}
+        <div className="mt-[14px]">
+          <ReceiverEcho.Provider value={setReceiver}>
+            <GlassCard id="bridge" labelledBy="bridge-heading" className="scroll-mt-24">
+              {prefill && (
+                <Notice tone="info" title="Filled in from a link" className="mb-6">
+                  Check the amount and the recipient address before you sign. Nothing is sent until
+                  you approve it in your wallet.
+                </Notice>
+              )}
+              {aptosFailed && aptosTransfer && from !== "aptos" && (
+                <div className="mb-6">
                   <FailedConfigNotice
                     chain="Aptos"
                     tx={aptosTransfer.tx}
                     claimHref={aptosClaimHref(aptosTransfer.tx)}
                   />
                 </div>
-              ) : null
-            ) : (
-              // Keyed by source: a different chain is a different transfer, and nothing typed for
-              // one (least of all a receipt) should survive into another.
-              <EvmBridgeForm
-                key={from}
-                source={EVM_CHAINS[from]}
-                routes={env.evmRoutes}
-                sourcePicker={sourcePicker}
-                onBusyChange={setBusy}
-                prefill={prefill}
-              />
-            )}
-          </GlassCard>
-        </Reveal>
+              )}
+              {suiFailed && suiDigest && from !== "sui" && (
+                <div className="mb-6">
+                  <FailedConfigNotice
+                    chain="Sui"
+                    tx={suiDigest}
+                    claimHref={suiClaimHref(suiDigest)}
+                  />
+                </div>
+              )}
+              {solanaFailed && solanaTransfer && from !== "solana" && (
+                <div className="mb-6">
+                  <FailedConfigNotice
+                    chain="Solana"
+                    tx={solanaTransfer.tx}
+                    claimHref={solanaClaimHref(solanaTransfer.tx)}
+                  />
+                </div>
+              )}
+              {from === "stellar" ? (
+                <StellarBridgeForm
+                  {...formRoute}
+                  sourcePicker={sourcePicker}
+                  onBusyChange={setBusy}
+                  prefill={prefill}
+                />
+              ) : from === "sui" && sui ? (
+                <SuiTransfer
+                  {...formRoute}
+                  embedded
+                  maxUsdc={sui.maxUsdc}
+                  relayerEnabled={sui.relayer}
+                  evmDestinations={sui.evm}
+                  solana={sui.solana}
+                  sourcePicker={sourcePicker}
+                  onBusyChange={setBusy}
+                />
+              ) : from === "sui" ? (
+                suiFailed && suiDigest ? (
+                  <div className="px-5 py-6 sm:px-6">
+                    {sourcePicker}
+                    <FailedConfigNotice
+                      chain="Sui"
+                      tx={suiDigest}
+                      claimHref={suiClaimHref(suiDigest)}
+                    />
+                  </div>
+                ) : null
+              ) : from === "solana" && solana ? (
+                <SolanaBridgeForm
+                  {...formRoute}
+                  config={solana}
+                  sourcePicker={sourcePicker}
+                  onBusyChange={setBusy}
+                  prefill={prefill}
+                />
+              ) : from === "solana" ? (
+                solanaFailed && solanaTransfer ? (
+                  <div className="px-5 py-6 sm:px-6">
+                    {sourcePicker}
+                    <FailedConfigNotice
+                      chain="Solana"
+                      tx={solanaTransfer.tx}
+                      claimHref={solanaClaimHref(solanaTransfer.tx)}
+                    />
+                  </div>
+                ) : null
+              ) : from === "hyperliquid" ? (
+                hyperliquid ? (
+                  <HyperliquidBridgeForm
+                    {...formRoute}
+                    config={hyperliquid}
+                    sourcePicker={sourcePicker}
+                    onBusyChange={setBusy}
+                  />
+                ) : null
+              ) : from === "aptos" && aptos ? (
+                <AptosBridgeForm
+                  {...formRoute}
+                  source={aptos}
+                  sourcePicker={sourcePicker}
+                  onBusyChange={setBusy}
+                />
+              ) : from === "aptos" ? (
+                aptosFailed && aptosTransfer ? (
+                  <div className="px-5 py-6 sm:px-6">
+                    {sourcePicker}
+                    <FailedConfigNotice
+                      chain="Aptos"
+                      tx={aptosTransfer.tx}
+                      claimHref={aptosClaimHref(aptosTransfer.tx)}
+                    />
+                  </div>
+                ) : null
+              ) : (
+                // Keyed by source: a different chain is a different transfer, and nothing typed for
+                // one (least of all a receipt) should survive into another.
+                <EvmBridgeForm
+                  {...formRoute}
+                  key={from}
+                  source={EVM_CHAINS[from]}
+                  routes={env.evmRoutes}
+                  sourcePicker={sourcePicker}
+                  onBusyChange={setBusy}
+                  prefill={prefill}
+                />
+              )}
+            </GlassCard>
+          </ReceiverEcho.Provider>
+        </div>
 
-        <Reveal delay={220}>
-          <Assurances />
-        </Reveal>
+        <div className="xs">
+          <MyTransfers senders={senders} onConnect={connect} />
+        </div>
 
         {children}
       </main>
@@ -598,32 +654,5 @@ export function HomeClient({ children }: { children?: React.ReactNode }) {
         {...(manyRoutes ? { contractLabel: "Stellar contract" } : {})}
       />
     </>
-  );
-}
-
-/**
- * Three claims, on one hairline-separated row rather than three cards. They are supporting
- * detail; giving each its own elevated surface would put them in competition with the plate
- * that actually does the work.
- */
-function Assurances() {
-  const items = [
-    { icon: Vault, title: "Non-custodial", body: "Funds move contract to contract." },
-    { icon: Fingerprint, title: "Circle-attested", body: "Each burn carries its own proof." },
-    { icon: Spark, title: "Delivered for you", body: "Circle mints it. Usually a few minutes." },
-  ];
-
-  return (
-    <ul className="mt-12 grid gap-px overflow-hidden rounded-tray bg-bone/[0.06] sm:grid-cols-3">
-      {items.map(({ icon: Icon, title, body }) => (
-        <li key={title} className="bg-obsidian/90 px-4 py-5">
-          <Icon className="h-[1.125rem] w-[1.125rem] text-bone/40" />
-          <h3 className="mt-3 text-[0.8125rem] font-medium tracking-[-0.01em] text-bone/80">
-            {title}
-          </h3>
-          <p className="mt-1 text-xs leading-relaxed text-bone/35">{body}</p>
-        </li>
-      ))}
-    </ul>
   );
 }

@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { DocPage, docMetadata } from "../../../components/content/doc-page";
-import { ArrowRight } from "../../../components/ui/icons";
 import { bridgeLink } from "../../../lib/seo/docs";
 import { findDoc, getDocs } from "../../../lib/seo/live";
 import { ENDPOINT_NAMES } from "../../../lib/seo/routes";
@@ -42,7 +41,6 @@ export default async function RoutePage({ params }: Props) {
           className="flex h-11 items-center gap-2.5 rounded-full bg-bone px-5 text-sm font-medium text-obsidian shadow-pill transition-colors duration-400 ease-haptic hover:bg-white"
         >
           Open the bridge on this route
-          <ArrowRight className="h-4 w-4" />
         </Link>
       </div>
     </DocPage>

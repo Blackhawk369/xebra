@@ -1,0 +1,1320 @@
+/*
+ * The send screen, ported from the signed-off mockup (reports/standout/mockups/f.html + site.css).
+ * Every rule is under `.xs` so it cannot leak into the rest of the site. Colours come from the
+ * theme tokens in globals.css; the two the mockup adds (button hover, the tick on a done stripe)
+ * are set here per theme.
+ */
+.xs {
+  --soft: var(--text-2);
+  --ease: cubic-bezier(0.32, 0.72, 0, 1);
+  --xs-hover: #dde0e5;
+  --xs-check: #12754c;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .xs {
+    --xs-hover: #2a2e35;
+    --xs-check: #6ee0b0;
+  }
+}
+:root[data-theme="light"] .xs {
+  --xs-hover: #2a2e35;
+  --xs-check: #6ee0b0;
+}
+
+.xs .num {
+  font-variant-numeric: tabular-nums;
+}
+.xs .vh {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.xs-body {
+  padding: 16px 14px;
+}
+@media (min-width: 720px) {
+  .xs-body {
+    padding: 22px 26px;
+  }
+}
+@media (max-width: 379px) {
+  .xs-body {
+    padding: 14px 10px;
+  }
+}
+
+/* logos */
+.xs .lg {
+  display: inline-block;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  object-fit: cover;
+  box-shadow: 0 0 0 1px var(--line);
+}
+
+/* labels, fields */
+.xs .field {
+  margin-bottom: 20px;
+}
+.xs .lab {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-end;
+  column-gap: 8px;
+  margin-bottom: 6px;
+  line-height: 20px;
+  font-size: 0.875rem;
+  color: var(--soft);
+  font-weight: 500;
+}
+.xs .lab-aside {
+  min-width: 0;
+  margin-left: auto;
+}
+.xs .well {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 1.125rem;
+  background: var(--field);
+  padding: 0 16px;
+  border: 1px solid var(--line);
+}
+.xs .well:focus-within {
+  border-color: var(--accent);
+}
+.xs .well.bad,
+.xs .well.bad:focus-within {
+  border: 2px solid var(--error);
+}
+.xs .well input {
+  flex: 1;
+  min-width: 0;
+  height: 56px;
+  outline: none;
+  background: none;
+  border: 0;
+  color: inherit;
+}
+.xs .amt input {
+  font-size: 1.75rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+.xs .amt output {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 1.75rem;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  line-height: 56px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.xs .amt output.wait {
+  color: var(--soft);
+}
+/* What they get is a result, not a field: no box, so only "You send" reads as typable. */
+.xs .well.amt.out {
+  background: none;
+  border-color: transparent;
+  padding-left: 0;
+}
+.xs .cpick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+  height: 44px;
+  margin-right: -8px;
+  padding: 0 12px 0 8px;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  font-weight: 600;
+  background: var(--field);
+  border: 1px solid var(--line);
+}
+/* One coin on every live route, so the pill names it and is not a control. */
+.xs .cpick.still {
+  border-color: transparent;
+  background: none;
+}
+.xs .bal {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+.xs .bal button {
+  min-height: 24px;
+  min-width: 40px;
+  padding: 0 4px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* the address: the whole of it is visible, read in fours when not being edited */
+.xs .stack {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+}
+.xs .stack > * {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+.xs .addr textarea {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  min-height: 50px;
+  padding: 14px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  resize: none;
+  overflow: hidden;
+  outline: none;
+  font: 500 0.875rem / 1.5 var(--font-geist-mono, ui-monospace), ui-monospace, monospace;
+  word-break: break-all;
+}
+.xs .addr textarea::placeholder {
+  color: var(--soft);
+}
+.xs .stack .grp {
+  display: none;
+  align-self: start;
+  padding: 14px 0;
+  pointer-events: none;
+  font: 500 0.875rem / 1.5 var(--font-geist-mono, ui-monospace), ui-monospace, monospace;
+  word-break: break-all;
+}
+.xs .stack.read .grp {
+  display: block;
+}
+.xs .stack.read textarea:not(:focus) {
+  color: transparent;
+}
+.xs .stack.read textarea:focus + .grp {
+  visibility: hidden;
+}
+/* groups of four are spacing only: no character is added to the address */
+.xs .grp span {
+  display: inline-block;
+  margin-right: 0.55ch;
+  white-space: nowrap;
+}
+.xs .memo-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 2px;
+  padding: 0 4px;
+  font-size: 0.8125rem;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* lines under a field */
+.xs .hint {
+  margin-top: 8px;
+  font-size: 0.8125rem;
+  color: var(--soft);
+  text-wrap: pretty;
+}
+.xs .err {
+  color: var(--error);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  margin-top: 8px;
+  text-wrap: pretty;
+}
+.xs .err::before {
+  content: "!";
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: var(--error);
+  color: var(--page);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  vertical-align: -2px;
+}
+.xs .ok-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 0.8125rem;
+  color: var(--text-2);
+}
+.xs .ok-line svg {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  stroke-width: 3;
+  color: var(--ok);
+}
+.xs .caution {
+  margin-top: 8px;
+  padding: 8px 12px;
+  border-radius: 1rem;
+  font-size: 0.8125rem;
+  color: var(--soft);
+  background: var(--field);
+  border: 1px solid var(--line);
+  text-wrap: pretty;
+}
+.xs .caution b {
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* buttons */
+.xs .sm {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 999px;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  background: var(--field);
+  border: 1px solid var(--line);
+  white-space: nowrap;
+  transition: background 0.4s var(--ease), transform 0.4s var(--ease);
+}
+.xs .sm:hover {
+  background: var(--line);
+}
+.xs .sm:active {
+  transform: scale(0.98);
+}
+.xs .primary,
+.xs .second {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 56px;
+  padding: 0 20px;
+  border-radius: 999px;
+  font-weight: 500;
+  font-size: 1rem;
+  text-align: center;
+  text-decoration: none;
+  transition: background 0.4s var(--ease), transform 0.4s var(--ease);
+}
+.xs .primary {
+  background: var(--text);
+  color: var(--page);
+}
+.xs .primary:hover {
+  background: var(--xs-hover);
+}
+.xs .primary:active,
+.xs .second:active {
+  transform: scale(0.985);
+}
+.xs .primary:disabled {
+  background: var(--line);
+  color: var(--soft);
+  cursor: not-allowed;
+  transform: none;
+}
+.xs .second {
+  background: var(--field);
+  border: 1px solid var(--line);
+}
+.xs .second:hover {
+  background: var(--line);
+}
+.xs .foot {
+  margin-top: 10px;
+  text-align: center;
+  font-size: 0.8125rem;
+  color: var(--soft);
+  text-wrap: balance;
+}
+.xs .back {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 14px;
+  margin: 0 0 4px -6px;
+  border-radius: 999px;
+  font-size: 0.875rem;
+  color: var(--soft);
+}
+.xs .back:hover {
+  background: var(--field);
+  color: var(--text);
+}
+.xs .screen-title {
+  font-size: 1.5rem;
+  line-height: 1.12;
+  letter-spacing: -0.03em;
+  font-weight: 600;
+  text-wrap: balance;
+  margin-bottom: 10px;
+}
+@media (min-width: 720px) {
+  .xs .screen-title {
+    font-size: 2rem;
+  }
+}
+.xs .lede {
+  color: var(--soft);
+  font-size: 0.875rem;
+  margin: -6px 0 12px;
+  text-wrap: pretty;
+}
+
+/* Phones: Continue stays in reach. It goes back into the page while a field is typed in, or while
+   an error is showing, so it never covers either. */
+@media (max-width: 719px) and (min-height: 480px) {
+  .xs .cta-stick {
+    position: sticky;
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    z-index: 5;
+    box-shadow: 0 8px 22px rgb(0 0 0 / 0.28);
+  }
+  .xs .cta-stick:disabled {
+    box-shadow: none;
+  }
+  .xs:has(input:focus, textarea:focus, .err) .cta-stick {
+    position: static;
+    box-shadow: none;
+  }
+}
+
+/* review */
+.xs .payee {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px 12px;
+  padding: 14px;
+  border-radius: 1.125rem;
+  background: var(--field);
+  border: 1px solid var(--line);
+}
+.xs .payee .av {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--line);
+  font: 600 1rem / 1 inherit;
+  font-style: normal;
+  text-transform: uppercase;
+}
+.xs .payee .av svg {
+  width: 20px;
+  height: 20px;
+}
+.xs .payee .to {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 40px;
+}
+.xs .payee .to small {
+  display: block;
+  font-size: 0.75rem;
+  line-height: 1.2;
+  color: var(--soft);
+}
+.xs .payee .to b {
+  display: block;
+  font-size: 1.25rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.xs .payee .grp {
+  grid-column: 1 / -1;
+  font: 500 0.9375rem / 1.7 var(--font-geist-mono, ui-monospace), ui-monospace, monospace;
+  user-select: all;
+  word-break: break-all;
+}
+.xs .payee .caution {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.xs .route {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  font-size: 0.875rem;
+  font-weight: 500;
+}
+.xs .route .lg {
+  width: 20px;
+  height: 20px;
+}
+.xs .route svg {
+  width: 16px;
+  height: 16px;
+  margin: 0 4px;
+  color: var(--soft);
+}
+.xs .tray {
+  border-radius: 1.125rem;
+  padding: 4px 16px;
+  background: var(--field);
+  border: 1px solid var(--line);
+}
+.xs .payee + .tray {
+  margin-top: 10px;
+}
+.xs .row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0;
+  font-size: 0.875rem;
+  border-bottom: 1px solid var(--line);
+}
+.xs .row:last-child {
+  border: 0;
+}
+.xs .row > span:first-child {
+  color: var(--soft);
+}
+.xs .row > span:last-child {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  text-align: right;
+}
+.xs .row:not(.wrap) > span:last-child {
+  flex: none;
+  white-space: nowrap;
+}
+.xs .row .lg {
+  width: 16px;
+  height: 16px;
+}
+.xs .row.total {
+  flex-wrap: wrap;
+  align-items: baseline;
+  row-gap: 0;
+  padding: 12px 0;
+  font-weight: 600;
+}
+.xs .row.total > span:first-child {
+  color: var(--text);
+}
+.xs .row.total > span:last-child {
+  margin-left: auto;
+}
+.xs .row.total b {
+  font-size: 1.5rem;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  color: var(--text);
+}
+/* the decimals past the second are there so the sum adds up: small, so the figure reads at a glance */
+.xs .row.total b small {
+  font-size: 0.625em;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--soft);
+}
+.xs .result {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin-top: 10px;
+  padding: 14px;
+  border-radius: 1.125rem;
+  background: var(--field);
+  border: 1px solid var(--line);
+}
+.xs .result .ri {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  background: var(--line);
+  color: var(--text);
+  font: 700 1rem / 1 inherit;
+  font-style: normal;
+}
+.xs .result .ri svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 2.6;
+}
+.xs .result b {
+  display: block;
+  font-weight: 600;
+  line-height: 28px;
+}
+.xs .result p {
+  font-size: 0.8125rem;
+  color: var(--soft);
+}
+.xs .result.no {
+  background: var(--card);
+  border-color: var(--error);
+}
+.xs .result.no .ri {
+  background: var(--error);
+  color: var(--page);
+}
+.xs details.more {
+  margin-top: 8px;
+  font-size: 0.875rem;
+}
+.xs details.more summary {
+  cursor: pointer;
+  min-height: 36px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--soft);
+  list-style: none;
+}
+.xs details.more summary::-webkit-details-marker {
+  display: none;
+}
+.xs details.more summary::after {
+  content: "+";
+  font-size: 1.05rem;
+  line-height: 1;
+}
+.xs details.more[open] summary::after {
+  content: "\2212";
+}
+.xs details.more ul {
+  list-style: none;
+  padding: 4px 8px;
+  text-align: center;
+}
+.xs details.more li {
+  padding: 4px 0;
+  color: var(--soft);
+  overflow-wrap: anywhere;
+}
+.xs details.more a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* on the way: the crossing. Progress only. */
+.xs .road {
+  position: relative;
+  height: 340px;
+  padding: 14px;
+  border-radius: 1.125rem;
+  background: var(--field);
+  border: 1px solid var(--line);
+  isolation: isolate;
+}
+.xs .stripes {
+  list-style: none;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 12px;
+  height: 100%;
+}
+.xs .stripe {
+  --t: 0%;
+  --b: 0%;
+  flex: 1;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-left: calc(var(--b) + 16px);
+  font-size: 0.9375rem;
+  font-weight: 500;
+  color: var(--text-2);
+  z-index: 0;
+  transition: color 0.4s var(--ease) 0.1s;
+}
+.xs .stripe:nth-child(1) {
+  --b: 0%;
+  --t: 1.6%;
+}
+.xs .stripe:nth-child(2) {
+  --b: 1.6%;
+  --t: 3.2%;
+}
+.xs .stripe:nth-child(3) {
+  --b: 3.2%;
+  --t: 4.8%;
+}
+.xs .stripe::before,
+.xs .stripe::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  clip-path: polygon(var(--t) 0, calc(100% - var(--t)) 0, calc(100% - var(--b)) 100%, var(--b) 100%);
+}
+.xs .stripe::before {
+  background: var(--line);
+}
+.xs .stripe::after {
+  background: var(--text);
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 0.6s var(--ease);
+}
+.xs .stripe svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 2.6;
+  color: var(--xs-check);
+  opacity: 0;
+}
+.xs .stripe.done {
+  color: var(--page);
+}
+.xs .stripe.done::after {
+  transform: scaleX(1);
+}
+.xs .stripe.done svg {
+  opacity: 1;
+}
+.xs .stripe.now {
+  color: var(--card);
+}
+.xs .stripe.now::before {
+  background: var(--accent);
+}
+@media (min-width: 720px) {
+  .xs .road {
+    height: 300px;
+    padding: 20px;
+  }
+  .xs .stripes {
+    flex-direction: row;
+    gap: 22px;
+  }
+  .xs .stripe {
+    flex-direction: column;
+    justify-content: flex-end;
+    padding: 0 4px 20px;
+    text-align: center;
+    line-height: 1.25;
+  }
+  .xs .stripe:nth-child(n) {
+    --b: 0%;
+    --t: 11%;
+  }
+  .xs .stripe::after {
+    transform: scaleY(0);
+    transform-origin: bottom;
+  }
+  .xs .stripe.done::after {
+    transform: scaleY(1);
+  }
+  .xs .stripe svg {
+    position: absolute;
+    top: 18px;
+  }
+}
+.xs .now-line {
+  display: block;
+  text-align: center;
+  margin-top: 14px;
+  font-weight: 500;
+  min-height: 1.5em;
+}
+
+/* done: the boarding pass. Follows the theme, no boxes. */
+.xs .pass {
+  border-radius: 1.625rem;
+  background: var(--card);
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+}
+.xs .pass .top {
+  padding: 18px 20px 16px;
+}
+.xs .kind {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  font: 600 0.6875rem var(--font-geist-mono, ui-monospace), ui-monospace, monospace;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--soft);
+}
+.xs .legs {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 18px;
+}
+.xs .leg {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.xs .leg b {
+  font-size: 1.5rem;
+  font-weight: 650;
+  letter-spacing: -0.025em;
+  line-height: 1;
+  white-space: nowrap;
+}
+.xs .leg small {
+  font-size: 0.75rem;
+  color: var(--soft);
+  line-height: 1;
+}
+.xs .leg:last-child {
+  align-items: flex-end;
+}
+.xs .leg .lg {
+  width: 30px;
+  height: 30px;
+}
+.xs .path {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.xs .path::before,
+.xs .path::after {
+  content: "";
+  flex: 1;
+  border-top: 2px dotted var(--line);
+}
+.xs .path svg {
+  width: 34px;
+  height: 22px;
+  flex: none;
+}
+.xs .got {
+  position: relative;
+  margin-top: 30px;
+}
+.xs .got > small {
+  display: block;
+  font-size: 0.8125rem;
+  color: var(--soft);
+}
+.xs .got > b {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 2.375rem;
+  font-weight: 650;
+  letter-spacing: -0.035em;
+  line-height: 1.15;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.xs .got > b .lg {
+  width: 32px;
+  height: 32px;
+}
+.xs .stamp {
+  position: absolute;
+  right: -2px;
+  top: -18px;
+  border: 3px double var(--stamp);
+  color: var(--stamp);
+  font: 800 1rem var(--font-geist-mono, ui-monospace), ui-monospace, monospace;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 2px 10px;
+  border-radius: 7px;
+  transform: rotate(-8deg);
+  animation: xs-thump 0.6s var(--ease) 0.25s both;
+}
+@keyframes xs-thump {
+  from {
+    transform: rotate(-8deg) scale(1.9);
+    opacity: 0;
+  }
+}
+.xs .strip {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 20px;
+}
+.xs .strip div:nth-child(2) {
+  text-align: center;
+}
+.xs .strip div:last-child {
+  text-align: right;
+}
+.xs .strip dt {
+  font: 600 0.625rem var(--font-geist-mono, ui-monospace), ui-monospace, monospace;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--soft);
+}
+.xs .strip dd {
+  font-weight: 600;
+  font-size: 0.9375rem;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.xs .tear {
+  position: relative;
+  border-top: 3px dashed var(--line);
+  margin: 0 18px;
+}
+.xs .tear::before,
+.xs .tear::after {
+  content: "";
+  position: absolute;
+  top: -12px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--page);
+  border: 1px solid var(--line);
+}
+.xs .tear::before {
+  left: -28px;
+}
+.xs .tear::after {
+  right: -28px;
+}
+.xs .stub {
+  padding: 16px 16px 12px;
+}
+.xs .two {
+  display: flex;
+  gap: 10px;
+}
+.xs .two .primary {
+  flex: 2;
+}
+.xs .two .second {
+  flex: 1;
+}
+
+/* recent transfers, under the card */
+.xs-recent {
+  margin-top: 22px;
+}
+.xs-recent .rh {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding: 0 10px 8px;
+}
+.xs-recent h2 {
+  font-size: 1rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.xs-recent .rh a {
+  font-size: 0.8125rem;
+  color: var(--text-2);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.xs-recent .list {
+  border-radius: 1.5rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  overflow: hidden;
+}
+.xs-recent .tx {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 68px;
+  padding: 10px 14px;
+  text-align: left;
+  border-bottom: 1px solid var(--line);
+  text-decoration: none;
+  transition: background 0.3s cubic-bezier(0.32, 0.72, 0, 1);
+}
+.xs-recent .tx:last-child {
+  border: 0;
+}
+.xs-recent .tx:hover {
+  background: var(--field);
+}
+.xs-recent .pair {
+  display: flex;
+  flex: none;
+}
+.xs-recent .pair img {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--line);
+}
+.xs-recent .pair img + img {
+  margin-left: -9px;
+  box-shadow: 0 0 0 2px var(--card);
+}
+.xs-recent .what {
+  min-width: 0;
+  flex: 1;
+}
+.xs-recent .what b {
+  display: block;
+  font-weight: 550;
+  font-size: 0.9375rem;
+}
+.xs-recent .what small {
+  display: block;
+  font-size: 0.75rem;
+  color: var(--text-2);
+}
+.xs-recent .status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  background: var(--field);
+  color: var(--text);
+}
+.xs-recent .status svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 3;
+  color: var(--ok);
+}
+.xs-recent .status.wait {
+  color: var(--text-2);
+}
+@media (max-width: 379px) {
+  .xs .leg b {
+    font-size: 1.2rem;
+  }
+  .xs .got > b {
+    font-size: 2rem;
+  }
+  .xs .payee {
+    column-gap: 8px;
+    padding: 12px;
+  }
+  .xs-recent .tx {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+  .xs-recent .what {
+    flex-basis: calc(100% - 62px);
+  }
+  .xs-recent .status {
+    margin-left: 59px;
+  }
+}
+@media (max-width: 719px) {
+  .xs .well input {
+    height: 52px;
+  }
+  .xs .amt output {
+    line-height: 52px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .xs *,
+  .xs *::before,
+  .xs *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Review, On the way and Done: the title sits above its own plate, as in the mockup, so the send
+   card's own chrome, the page heading and the recent list step aside while one shows. */
+#bridge:has(.xs-screen) {
+  background: none;
+  border-color: transparent;
+  box-shadow: none;
+}
+#bridge:has(.xs-screen) .xs-body {
+  padding: 0;
+}
+main:has(.xs-screen) > header,
+main:has(.xs-screen) .xs-recent {
+  display: none;
+}
+.xs .xs-plate {
+  border-radius: 1.5rem;
+  background: var(--card);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+  padding: 16px 14px;
+}
+@media (min-width: 720px) {
+  .xs .xs-plate {
+    padding: 22px 26px;
+  }
+}
+@media (max-width: 379px) {
+  .xs .xs-plate {
+    padding: 14px 10px;
+  }
+}
+.xs .xs-screen > .screen-title {
+  padding: 0 8px;
+}
+.xs .xs-screen > .lede {
+  padding: 0 8px;
+  margin: -4px 0 14px;
+}
+.xs .xs-screen > .back {
+  margin-left: 2px;
+}
+.xs .stripe:nth-child(4) {
+  --b: 4.8%;
+  --t: 6.4%;
+}
+.xs .stripe .walker {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  width: 56px;
+  height: 56px;
+  margin-top: -28px;
+  border-radius: 50%;
+  filter: drop-shadow(0 8px 10px rgb(0 0 0 / 0.4));
+  animation: xs-step 0.9s var(--ease);
+}
+@keyframes xs-step {
+  40% {
+    transform: translateY(-10px) rotate(-6deg);
+  }
+  75% {
+    transform: translateY(1px) rotate(2deg);
+  }
+}
+@media (min-width: 720px) {
+  .xs .stripe .walker {
+    right: auto;
+    left: 50%;
+    top: 30%;
+    margin: 0 0 0 -28px;
+  }
+}
+
+/* saved receivers: chips on the address label's line (f.html #savedBox) */
+.xs .saved {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  margin: -2px;
+  padding: 2px;
+}
+.xs .who {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px 0 4px;
+  border-radius: 999px;
+  text-align: left;
+  color: var(--text);
+  background: var(--field);
+  border: 1px solid var(--line);
+  transition: background 0.3s var(--ease);
+}
+.xs .who:hover {
+  background: var(--line);
+}
+.xs .who[aria-pressed="true"] {
+  background: var(--card);
+  border-color: var(--accent);
+}
+.xs .who .ini {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--line);
+  font-size: 0.75rem;
+  font-weight: 600;
+  font-style: normal;
+  line-height: 1;
+  text-transform: uppercase;
+}
+.xs .who b {
+  display: block;
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.xs .addr-switch {
+  margin-top: 8px;
+}
+
+/* Save receiver on the pass, and the sheet it opens */
+.xs .stub > .second {
+  width: 100%;
+  margin-top: 10px;
+  gap: 8px;
+}
+.xs .stub > .second:disabled {
+  cursor: default;
+  color: var(--soft);
+  background: none;
+}
+.xs .stub > .second svg {
+  width: 18px;
+  height: 18px;
+  stroke-width: 2.6;
+  color: var(--text);
+}
+.xs dialog.xs-sheet {
+  margin: auto auto 0;
+  width: 100%;
+  max-width: 30rem;
+  max-height: 85dvh;
+  border-radius: 28px 28px 0 0;
+  padding: 18px 16px 22px;
+  background: var(--card);
+  color: var(--text);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+}
+.xs dialog.xs-sheet::backdrop {
+  background: rgb(0 0 0 / 0.55);
+}
+@media (min-width: 720px) {
+  .xs dialog.xs-sheet {
+    margin: auto;
+    border-radius: 28px;
+  }
+}
+.xs dialog.xs-sheet[open] {
+  animation: xs-up 0.45s var(--ease);
+}
+@keyframes xs-up {
+  from {
+    transform: translateY(24px);
+    opacity: 0;
+  }
+}
+.xs .xs-sheet .sh {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+  padding: 0 4px;
+}
+.xs .xs-sheet h2 {
+  font-size: 1.125rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+.xs .sheet-addr {
+  margin-top: 6px;
+  padding: 14px;
+  border-radius: 16px;
+  background: var(--field);
+  font: 500 0.875rem "Geist Mono", ui-monospace, monospace;
+  overflow-wrap: anywhere;
+}
+.xs .sheet-lab {
+  display: block;
+  margin: 12px 4px 6px;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--soft);
+}
+.xs .xs-sheet .primary {
+  margin-top: 14px;
+}
+.xs .saved-ok {
+  padding: 6px 8px;
+  text-align: center;
+}
+.xs .saved-ok b {
+  display: block;
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+.xs .saved-ok p {
+  font-size: 0.875rem;
+  color: var(--soft);
+}
+
+/* recent transfers: the empty states, and the dot on one still on its way */
+.xs-recent .blank {
+  padding: 20px 16px;
+  text-align: center;
+}
+.xs-recent .blank p {
+  font-size: 0.875rem;
+  color: var(--text-2);
+}
+.xs-recent .blank .sm {
+  margin-top: 12px;
+}
+.xs-recent .status .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: xs-pulse 1.4s ease-in-out infinite;
+}
+@keyframes xs-pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+.xs-recent .what b span,
+.xs-recent .what small span {
+  white-space: nowrap;
+}
+.xs-recent .what b,
+.xs-recent .what small {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.28em;
+}
+@media (prefers-reduced-motion: reduce) {
+  .xs-recent .status .dot {
+    animation: none;
+  }
+}

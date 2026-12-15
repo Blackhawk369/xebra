@@ -9,7 +9,11 @@
  * A saved row is a convenience, not a trust anchor. Picking one only fills the recipient field, and
  * the same address checks, unsafe-recipient list and Solana account lookup run as for a typed one.
  */
-export type BeneficiaryFamily = "evm" | "solana";
+import { isEvmChainId } from "@xebra/sdk/core";
+
+export type BeneficiaryFamily = "evm" | "solana" | "stellar" | "sui" | "aptos";
+
+const FAMILIES: readonly BeneficiaryFamily[] = ["evm", "solana", "stellar", "sui", "aptos"];
 
 export interface Beneficiary {
   id: string;
@@ -28,15 +32,31 @@ export const MAX_NAME_LENGTH = 40;
 const SHAPE: Record<BeneficiaryFamily, RegExp> = {
   evm: /^0x[0-9a-fA-F]{40}$/,
   solana: /^[1-9A-HJ-NP-Za-km-z]{32,44}$/,
+  // A G... account, or an M... exchange deposit address.
+  stellar: /^(G[A-Z2-7]{55}|M[A-Z2-7]{68})$/,
+  sui: /^0x[0-9a-fA-F]{64}$/,
+  aptos: /^0x[0-9a-fA-F]{64}$/,
 };
+
+/**
+ * The kind of address a destination chain takes, or null for one this list does not know. Every
+ * EVM chain shares one list, as one address works on all of them; Hyperliquid takes the same 0x
+ * address.
+ */
+export function familyOfChain(chain: string): BeneficiaryFamily | null {
+  if (chain === "stellar" || chain === "solana" || chain === "sui" || chain === "aptos") {
+    return chain;
+  }
+  return chain === "hyperliquid" || isEvmChainId(chain) ? "evm" : null;
+}
 
 /** Whether `address` is even shaped like one of this family. The form's own check is the real one. */
 export const looksLikeAddress = (family: BeneficiaryFamily, address: string): boolean =>
   SHAPE[family].test(address);
 
-/** EVM addresses are case-insensitive (the case is only a checksum); Solana's are not. */
+/** Hex addresses (EVM, Sui, Aptos) are case-insensitive; Solana's and Stellar's are not. */
 const keyOf = (family: BeneficiaryFamily, address: string): string =>
-  `${family}:${family === "evm" ? address.toLowerCase() : address}`;
+  `${family}:${family === "evm" || family === "sui" || family === "aptos" ? address.toLowerCase() : address}`;
 
 export const cleanName = (name: string): string =>
   name.trim().replace(/\s+/g, " ").slice(0, MAX_NAME_LENGTH);
@@ -113,17 +133,18 @@ export function parseStored(raw: string | null): Beneficiary[] {
   for (const row of data) {
     if (typeof row !== "object" || row === null) continue;
     const r = row as Record<string, unknown>;
-    if (r.family !== "evm" && r.family !== "solana") continue;
+    const family = FAMILIES.find((f) => f === r.family);
+    if (!family) continue;
     if (typeof r.id !== "string" || typeof r.address !== "string") continue;
-    if (!looksLikeAddress(r.family, r.address)) continue;
-    const key = keyOf(r.family, r.address);
+    if (!looksLikeAddress(family, r.address)) continue;
+    const key = keyOf(family, r.address);
     if (seen.has(key)) continue;
     seen.add(key);
     out.push({
       id: r.id,
       name: typeof r.name === "string" ? cleanName(r.name) : "",
       address: r.address,
-      family: r.family,
+      family,
       lastUsedAt:
         typeof r.lastUsedAt === "number" && Number.isFinite(r.lastUsedAt) ? r.lastUsedAt : 0,
     });
@@ -139,10 +160,14 @@ export function readBeneficiaries(): Beneficiary[] {
   }
 }
 
+/** Fired on `window` after this tab writes the list, so every part of the page reads it again. */
+export const CHANGED_EVENT = "xebra-beneficiaries";
+
 /** Returns whether it was stored. A page that cannot store still works; it just forgets. */
 export function writeBeneficiaries(list: readonly Beneficiary[]): boolean {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(list));
+    window.dispatchEvent(new Event(CHANGED_EVENT));
     return true;
   } catch {
     return false;

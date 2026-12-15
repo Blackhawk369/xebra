@@ -1,11 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { CIRCLE_UNAVAILABLE_MESSAGE, mapAttestationResponse } from "./claim-client";
 
-// The client component pulls in the wallet provider chain through ./evm-claim and
-// ./sui-claim, which do not load under vitest. The mapping function under test
+// The client component pulls in the wallet provider chain through ./evm-claim,
+// ./sui-claim and ./stellar-claim, which do not load under vitest. The mapping function under test
 // touches none of that, so the component modules are stubbed out here.
 vi.mock("./evm-claim", () => ({ EvmClaim: () => null }));
 vi.mock("./sui-claim", () => ({ SuiClaim: () => null }));
+vi.mock("./stellar-claim", () => ({ StellarClaim: () => null }));
 
 const COMPLETE = {
   status: "complete",

@@ -12,7 +12,6 @@ vi.mock("../wallet/wallet-provider", () => ({
 vi.mock("../../lib/sui-stellar/claim-client", () => ({
   claimOnStellar: vi.fn(),
 }));
-
 describe("nextStellarDelivery", () => {
   it("keeps terminal state if already done", () => {
     const current: Delivery = { kind: "done", hash: "0xabc" };

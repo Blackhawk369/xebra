@@ -4,6 +4,7 @@ import {
   MAX_BENEFICIARIES,
   MAX_NAME_LENGTH,
   cleanName,
+  familyOfChain,
   findBeneficiary,
   forFamily,
   labelOf,
@@ -117,5 +118,41 @@ describe("parseStored", () => {
     ];
     const out = parseStored(JSON.stringify(rows));
     expect(out.map((b) => b.id)).toEqual(["1"]);
+  });
+});
+
+describe("Stellar, Sui and Aptos receivers", () => {
+  const G = "GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN";
+  const SUI_UPPER = `0x${"AB".repeat(32)}`;
+
+  it("keeps a named Stellar account and finds it again", () => {
+    const list = remember([], { family: "stellar", address: G, now: 1, name: "Kofi" });
+    expect(findBeneficiary(list, "stellar", G)).toMatchObject({ name: "Kofi" });
+    expect(parseStored(JSON.stringify(list))).toEqual(list);
+  });
+
+  it("reads a Sui or Aptos address in any case, and keeps the two chains apart", () => {
+    let list = remember([], { family: "sui", address: SUI_UPPER, now: 1, name: "Ada" });
+    list = remember(list, { family: "aptos", address: SUI_UPPER, now: 2, name: "Ada on Aptos" });
+    expect(findBeneficiary(list, "sui", SUI_UPPER.toLowerCase())?.name).toBe("Ada");
+    expect(findBeneficiary(list, "aptos", SUI_UPPER)?.name).toBe("Ada on Aptos");
+  });
+
+  it("refuses an address that is not that chain's shape", () => {
+    expect(remember([], { family: "stellar", address: EVM, now: 1 })).toEqual([]);
+    expect(remember([], { family: "sui", address: EVM, now: 1 })).toEqual([]);
+  });
+});
+
+describe("familyOfChain", () => {
+  it("names the address kind a destination chain takes", () => {
+    expect(familyOfChain("stellar")).toBe("stellar");
+    expect(familyOfChain("solana")).toBe("solana");
+    expect(familyOfChain("sui")).toBe("sui");
+    expect(familyOfChain("aptos")).toBe("aptos");
+    expect(familyOfChain("base")).toBe("evm");
+    expect(familyOfChain("arc")).toBe("evm");
+    expect(familyOfChain("hyperliquid")).toBe("evm");
+    expect(familyOfChain("nowhere")).toBeNull();
   });
 });

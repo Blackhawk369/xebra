@@ -17,8 +17,12 @@ import {
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type Attest, type Delivery, Progress } from "../../app/sui/sui-client";
+import { ForwardedProgress, type SentFigures, feeRows } from "../../app/sui/sui-evm";
+import { takeCarriedAddress } from "../../lib/address-family";
 import { type DeliveryView, getDelivery, getRouteHealth } from "../../lib/circle-status";
 import { reportError } from "../../lib/format-error";
+import { unitsToInput } from "../../lib/max-amount";
+import { noteArrived, noteSent } from "../../lib/my-transfers";
 import {
   BUILD_TIMED_OUT,
   fetchBeforeSigning,
@@ -34,6 +38,8 @@ import {
   stellarRecipientHint,
 } from "../../lib/stellar-recipient";
 import { claimOnStellar } from "../../lib/sui-stellar/claim-client";
+import { firstTo, useRouteSync } from "../../lib/use-route-sync";
+import { useUsdcBalance } from "../../lib/use-usdc-balance";
 import { fromClassified } from "../../lib/user-error";
 import {
   type ClassifiedError,
@@ -48,16 +54,22 @@ import {
   signAndSubmitAptos,
   signAndSubmitAptosCall,
 } from "../../lib/wallets/aptos";
-import { Button } from "../ui/button";
 import { ErrorNotice } from "../ui/error-notice";
-import { Field, Input } from "../ui/field";
-import { ArrowRight } from "../ui/icons";
 import { Notice } from "../ui/notice";
 import { useWallets } from "../wallet/wallet-provider";
 import { CHAIN_NAMES } from "./chain-glyph";
 import { ChainPicker, PickerLabel } from "./chain-picker";
-import { EvmQuotePanel } from "./evm-quote-panel";
-import { CopyButton, SubmittedNotice } from "./receipt";
+import { SolanaReceiveLine } from "./send-receiver";
+import {
+  AddressField,
+  AmountField,
+  CoinLogo,
+  ReviewScreen,
+  SendBody,
+  SendCta,
+  TheyGet,
+} from "./send-ui";
+import { StellarReceiveLine, useStellarReceiveCheck } from "./stellar-receive-check";
 
 /**
  * A transfer that starts on Aptos: burn native USDC with Circle's CCTP script, signed in the
@@ -127,7 +139,6 @@ export function isDestination(v: unknown): v is AptosDestination {
   return v === "solana" || v === "stellar" || (typeof v === "string" && isEvmChainId(v));
 }
 
-const short = (s: string) => `${s.slice(0, 6)}...${s.slice(-4)}`;
 const explorer = (tx: string) => `https://explorer.aptoslabs.com/txn/${tx}?network=mainnet`;
 const nameOf = (d: AptosDestination) => CHAIN_NAMES[d];
 
@@ -182,7 +193,14 @@ export function AptosBridgeForm({
   source,
   sourcePicker,
   onBusyChange,
+  to: routeTo,
+  onToChange,
+  onOptions,
 }: {
+  /** The To tile's pick on the send screen; the form's own picker is hidden while it is given. */
+  to?: string;
+  onToChange?: (id: string) => void;
+  onOptions?: (ids: readonly string[]) => void;
   source: AptosSource;
   sourcePicker?: React.ReactNode;
   onBusyChange?: (busy: boolean) => void;
@@ -191,13 +209,16 @@ export function AptosBridgeForm({
   const aptos = connections.aptos ?? null;
   const stellarAddress = connections.stellar?.address ?? null;
 
-  const [to, setTo] = useState<AptosDestination>(source.destinations[0] ?? "stellar");
+  const [to, setTo] = useState<AptosDestination>(() =>
+    firstTo(routeTo, source.destinations, source.destinations[0] ?? "stellar"),
+  );
   const [amount, setAmount] = useState("");
   const [recipient, setRecipient] = useState("");
   const [step, setStep] = useState<"idle" | "preparing" | "signing">("idle");
   const [error, setError] = useState<ClassifiedError | null>(null);
   const [sent, setSent] = useState<Remembered | null>(null);
   const [saved, setSaved] = useState(true);
+  const [reviewing, setReviewing] = useState(false);
 
   // A transfer this browser was following comes back on screen.
   useEffect(() => {
@@ -211,6 +232,8 @@ export function AptosBridgeForm({
   const toStellar = to === "stellar";
   const evm = to !== "stellar" && to !== "solana" ? EVM_CHAINS[to] : null;
   const units = parseAmount(amount);
+  // The connected wallet's USDC on Aptos. Null: not read, so no line shows.
+  const balance = useUsdcBalance("aptos", aptos?.address ?? null, sent !== null);
   const capUnits = source.maxUsdc !== null ? parseAmount(source.maxUsdc) : null;
   const overCap = units !== null && capUnits !== null && units > capUnits;
 
@@ -291,14 +314,26 @@ export function AptosBridgeForm({
     : plan && !plan.ok && plan.kind === "cap"
       ? plan.reason
       : null;
-  const amountError = overCap
-    ? `The limit is ${source.maxUsdc} USDC per transfer.`
-    : plan && !plan.ok && plan.kind !== "cap"
-      ? plan.reason
-      : null;
+  const amountError =
+    units !== null && balance !== null && units > balance
+      ? balance === 0n
+        ? "You have no USDC on Aptos."
+        : `You have ${formatUsdc6(balance)} USDC. Send that or less.`
+      : overCap
+        ? `The limit is ${source.maxUsdc} USDC per transfer.`
+        : plan && !plan.ok && plan.kind !== "cap"
+          ? plan.reason
+          : null;
 
   const priced = toStellar ? units !== null : plan?.ok === true && !routeDown;
+  // Into Stellar: can the account hold USDC? Asked when the address is whole, before any signing.
+  const receive = useStellarReceiveCheck(
+    recipient,
+    toStellar,
+    units !== null ? Number(units) / 1e6 : undefined,
+  );
   const canSend =
+    !receive.blocks &&
     Boolean(aptos) &&
     units !== null &&
     !overCap &&
@@ -390,6 +425,19 @@ export function AptosBridgeForm({
       const r = { tx, to, at: Date.now() };
       const savedOk = remember(r);
       setSaved(savedOk);
+      const flat = flatFeeFor(STELLAR_CCTP_DOMAIN, units);
+      const got =
+        to === "stellar" ? (units > flat ? units - flat : 0n) : plan?.ok ? plan.received : null;
+      noteSent({
+        tx,
+        from: "aptos",
+        to,
+        sender,
+        receiver: recipient.trim(),
+        amount: got !== null ? formatUsdc6(got) : null,
+        at: r.at,
+        href: `/claim?tx=${encodeURIComponent(tx)}&src=${APTOS_DOMAIN}`,
+      });
       setSent(r);
     } catch (err) {
       if (!handedOff) {
@@ -415,17 +463,53 @@ export function AptosBridgeForm({
   }, [aptos, units, amount, to, recipient, plan, opensAccount, healthKey]);
 
   const busy = step !== "idle" || sent !== null;
+  const pickTo = (id: AptosDestination) => {
+    setError(null);
+    // An address for one kind of chain is never right for another.
+    const kind = (d: AptosDestination) => (d === "solana" || d === "stellar" ? d : "evm");
+    // Unless the address itself asked for this chain ("Switch to …").
+    const carried = takeCarriedAddress(id);
+    if (carried) setRecipient(carried);
+    else if (kind(id) !== kind(to)) setRecipient("");
+    setTo(id);
+  };
+  useRouteSync<AptosDestination>({
+    to: routeTo,
+    current: to,
+    options: source.destinations,
+    locked: busy,
+    apply: pickTo,
+    onToChange,
+    onOptions,
+  });
+
   useEffect(() => {
     onBusyChange?.(busy);
   }, [busy, onBusyChange]);
 
   function startOver() {
     remember(null);
+    setReviewing(false);
     setSaved(true);
     setSent(null);
     setError(null);
     setAmount("");
   }
+
+  // What the person sees they get, from the same figures the burn is built from.
+  const stellarFee = toStellar && units !== null ? flatFeeFor(STELLAR_CCTP_DOMAIN, units) : null;
+  const gets = toStellar
+    ? units !== null && stellarFee !== null && amountError === null
+      ? formatUsdc6(units > stellarFee ? units - stellarFee : 0n)
+      : null
+    : plan?.ok && !routeDown
+      ? formatUsdc6(plan.received)
+      : null;
+  const figures = {
+    got: gets,
+    paid: units !== null ? formatUsdc6(units) : null,
+    fees: stellarFee !== null ? formatUsdc6(stellarFee) : plan?.ok ? formatUsdc6(plan.fee) : null,
+  };
 
   let body: React.ReactNode;
   if (sent && sent.to === "stellar") {
@@ -434,6 +518,8 @@ export function AptosBridgeForm({
         tx={sent.tx}
         relayerEnabled={source.relayer}
         stellarAddress={stellarAddress}
+        address={recipient.trim()}
+        figures={figures}
         claim={(payer) => {
           if (!stellarKit) throw new Error("The Stellar wallet is still loading.");
           return claimOnStellar(stellarKit, payer, sent.tx, { url: "/api/aptos/claim", key: "tx" });
@@ -449,6 +535,8 @@ export function AptosBridgeForm({
         to={sent.to as Exclude<AptosDestination, "stellar">}
         sentAt={sent.at}
         saved={saved}
+        address={recipient.trim()}
+        figures={figures}
         onReset={startOver}
       />
     );
@@ -458,148 +546,178 @@ export function AptosBridgeForm({
         ? "Preparing"
         : step === "signing"
           ? "Confirm in your wallet"
-          : "Burn on Aptos";
-    body = (
-      <div className="flex flex-col gap-6">
-        {aptos ? null : (
-          <Notice tone="info" title="Connect an Aptos wallet">
-            Petra, Nightly, OKX or any wallet that supports Aptos&rsquo;s Wallet Standard signs the
-            burn. You pay the Aptos network fee in APT.
-            <div className="mt-3">
-              <Button variant="secondary" size="sm" onClick={() => openWallets(["aptos"])}>
-                Connect an Aptos wallet
-              </Button>
-            </div>
-          </Notice>
-        )}
+          : `Pay ${units !== null ? formatUsdc6(units) : amount.trim()} USDC`;
+    const errorNotice = error && (
+      <ErrorNotice
+        error={fromClassified(error, { wallet: aptos?.walletName, chain: "Aptos" })}
+        className="mt-5"
+      />
+    );
+    body = reviewing ? (
+      <ReviewScreen
+        from="aptos"
+        to={to}
+        address={recipient.trim()}
+        rows={
+          toStellar
+            ? units !== null && stellarFee !== null
+              ? [
+                  {
+                    label: "You pay",
+                    value: (
+                      <>
+                        <CoinLogo /> {formatUsdc6(units)} USDC
+                      </>
+                    ),
+                  },
+                  { label: "Xebra fee", value: `− ${formatUsdc6(stellarFee)} USDC` },
+                  { label: "Delivery fee", value: "None into Stellar" },
+                ]
+              : []
+            : plan?.ok && units !== null
+              ? feeRows(units, plan)
+              : []
+        }
+        receive={{ amount: gets }}
+        after={[
+          { label: "Network fee", value: "A little APT, in your wallet", wrap: true },
+          {
+            label: "Your wallet asks",
+            value: "Twice: the burn, then Xebra's fee",
+            wrap: true,
+          },
+          toStellar
+            ? {
+                label: "On Stellar",
+                value: source.relayer
+                  ? "Xebra finishes it for 1.02 USDC or more; for less, you finish it from a Stellar wallet"
+                  : "You finish it from a Stellar wallet, for a few hundredths of an XLM",
+                wrap: true,
+              }
+            : {
+                label: `On ${nameOf(to)}`,
+                value: `Circle delivers it. They need no ${evm?.nativeCurrency.symbol ?? "SOL"}`,
+                wrap: true,
+              },
+          ...(toStellar ? [] : [{ label: "Arrives in", value: "A few minutes" }]),
+        ]}
+        result={
+          quoteError
+            ? { tone: "no", title: "Could not price this transfer", text: quoteError }
+            : priced
+              ? {
+                  tone: "info",
+                  title: "Ready to send",
+                  text: toStellar
+                    ? "Circle confirms it, then it is finished on Stellar."
+                    : `Circle moves it to ${nameOf(to)}.`,
+                }
+              : undefined
+        }
+        payLabel={label}
+        onPay={send}
+        onBack={() => setReviewing(false)}
+        busy={step !== "idle"}
+        payDisabled={!canSend}
+      >
+        {errorNotice}
+      </ReviewScreen>
+    ) : (
+      <>
+        {sourcePicker}
 
-        {source.destinations.length > 1 && (
-          <div>
+        {routeTo === undefined && source.destinations.length > 1 && (
+          <div className="field">
             <PickerLabel>Send to</PickerLabel>
             <ChainPicker<AptosDestination>
               legend="Destination chain"
               name="aptos-destination"
               options={source.destinations.map((id) => ({ id, name: nameOf(id) }))}
               value={to}
-              onChange={(id) => {
-                setError(null);
-                // An address for one kind of chain is never right for another.
-                const kind = (d: AptosDestination) =>
-                  d === "solana" || d === "stellar" ? d : "evm";
-                if (kind(id) !== kind(to)) setRecipient("");
-                setTo(id);
-              }}
+              onChange={pickTo}
               disabled={step !== "idle"}
             />
           </div>
         )}
 
-        <Field
+        <AmountField
           id="aptos-amount"
-          label="Amount"
-          hint={
-            source.maxUsdc !== null
-              ? `USDC on Aptos. Up to ${source.maxUsdc} per transfer.`
-              : "USDC on Aptos."
+          hint={source.maxUsdc !== null ? `Up to ${source.maxUsdc} USDC per transfer.` : undefined}
+          value={amount}
+          onChange={(v) => {
+            setAmount(v);
+            setError(null);
+          }}
+          error={
+            amount.trim() === ""
+              ? undefined
+              : units === null
+                ? "Enter an amount of USDC, up to 6 decimals."
+                : (amountError ?? undefined)
           }
-          error={amount.trim() !== "" ? amountError : null}
-          trailing={<span className="text-xs text-bone/35">USDC</span>}
-        >
-          <Input
-            id="aptos-amount"
-            inputMode="decimal"
-            autoComplete="off"
-            spellCheck={false}
-            value={amount}
-            onChange={(e) => {
-              setAmount(e.target.value);
-              setError(null);
-            }}
-            placeholder="0.00"
-            className="tabular h-12 text-base"
-            invalid={amount.trim() !== "" && (units === null || amountError !== null)}
-          />
-        </Field>
+          balance={
+            balance !== null
+              ? { text: formatUsdc6(balance), onMax: () => setAmount(unitsToInput(balance, 6)) }
+              : undefined
+          }
+        />
 
-        <Field
+        <AddressField
           id="aptos-recipient"
-          label={`${nameOf(to)} address`}
-          hint={
+          label={`Their ${nameOf(to)} address`}
+          value={recipient}
+          onChange={(v) => {
+            setRecipient(v);
+            setError(null);
+          }}
+          placeholder={
             toStellar
-              ? stellarRecipientHint(recipient)
+              ? STELLAR_RECIPIENT_PLACEHOLDER
               : to === "solana"
-                ? solana?.status === "missing"
-                  ? "This wallet has no USDC account yet. Circle opens one during delivery, for a higher fee."
-                  : "The wallet that receives USDC on Solana. Circle delivers it; you need no SOL."
-                : `The wallet that receives USDC on ${nameOf(to)}. Circle delivers it; you need no ${evm?.nativeCurrency.symbol ?? "gas"}.`
+                ? "Their Solana wallet"
+                : "0x…"
           }
-          error={recipientCheck.error}
+          disabled={step !== "idle"}
+          receiver={{
+            to,
+            from: "aptos",
+            options: source.destinations,
+            error: recipientCheck.error,
+            ok: recipientCheck.ok && !receive.blocks && !solanaUnknown,
+            onSwitch: onToChange,
+          }}
         >
-          <Input
-            id="aptos-recipient"
-            autoComplete="off"
-            spellCheck={false}
-            value={recipient}
-            onChange={(e) => {
-              setRecipient(e.target.value);
-              setError(null);
-            }}
-            placeholder={
-              toStellar
-                ? STELLAR_RECIPIENT_PLACEHOLDER
-                : to === "solana"
-                  ? "Recipient wallet"
-                  : "0x…"
-            }
-            className="h-12 font-mono text-xs"
-            invalid={recipientCheck.error !== null}
-          />
-        </Field>
+          {toStellar && readStellarRecipient(recipient)?.muxed && (
+            <p className="hint">{stellarRecipientHint(recipient)}</p>
+          )}
+          {to === "solana" && (
+            <SolanaReceiveLine resolving={resolving} recipient={solana} valid={recipientCheck.ok} />
+          )}
+          {toStellar && <StellarReceiveLine check={receive.check} />}
+        </AddressField>
 
-        {toStellar
-          ? units !== null && (
-              <Notice tone="info" title="No delivery fee to Stellar" className="-mt-2">
-                Circle does not forward into Stellar, so it is paid nothing. Xebra takes{" "}
-                {formatUsdc6(flatFeeFor(STELLAR_CCTP_DOMAIN, units))} USDC (0.01 plus 0.01% of the
-                amount), a second wallet request after the burn, and the recipient gets{" "}
-                {formatUsdc6(
-                  units > flatFeeFor(STELLAR_CCTP_DOMAIN, units)
-                    ? units - flatFeeFor(STELLAR_CCTP_DOMAIN, units)
-                    : 0n,
-                )}{" "}
-                USDC.{" "}
-                {source.relayer
-                  ? "Xebra completes the mint on Stellar for transfers of 1.02 USDC or more; for less, you finish it from a Stellar wallet for a few hundredths of an XLM."
-                  : "You finish the mint from a Stellar wallet once Circle attests the burn, for a few hundredths of an XLM."}
-              </Notice>
-            )
-          : (units !== null || quoteError) && (
-              <div className="-mt-6">
-                <EvmQuotePanel
-                  amount={units}
-                  plan={plan}
-                  error={quoteError}
-                  sourceName="Aptos"
-                  destinationName={nameOf(to)}
-                />
-              </div>
-            )}
+        <TheyGet
+          value={gets}
+          pending={
+            units === null || amountError !== null || quoteError !== null || toStellar ? "—" : "…"
+          }
+          htmlFor="aptos-amount"
+        />
 
-        {error && (
-          <ErrorNotice
-            error={fromClassified(error, { wallet: aptos?.walletName, chain: "Aptos" })}
-          />
+        {quoteError && (
+          <Notice tone="alarm" title="Could not price this transfer" className="mb-5">
+            {quoteError}
+          </Notice>
         )}
+        {errorNotice}
 
-        <Button
-          size="lg"
-          disabled={!canSend}
-          onClick={send}
-          trailing={<ArrowRight className="h-4 w-4" />}
+        <SendCta
+          disabled={Boolean(aptos) && !canSend}
+          onClick={aptos ? () => setReviewing(true) : () => openWallets(["aptos"])}
         >
-          {label}
-        </Button>
-      </div>
+          {aptos ? "Continue" : "Connect wallet to continue"}
+        </SendCta>
+      </>
     );
   }
 
@@ -608,36 +726,31 @@ export function AptosBridgeForm({
       <h2 id="bridge-heading" className="sr-only">
         Bridge USDC from Aptos to {nameOf(to)}
       </h2>
-      <div className="px-5 py-6 sm:px-6">
-        {sourcePicker}
-        <Notice tone="info" title="New route on mainnet" className="mb-6">
-          Real USDC{source.maxUsdc !== null ? `, up to ${source.maxUsdc} per transfer` : ""}. Check
-          the recipient address twice: the mint goes only to the address you enter, and a burn
-          cannot be undone.
-        </Notice>
-        {body}
-      </div>
+      <SendBody>{body}</SendBody>
     </>
   );
 }
 
-/** A burn Circle forwards: its receipt, followed until Circle has delivered it. */
+/** A burn Circle forwards: on its way, followed until Circle has delivered it. */
 function Forwarded({
   tx,
   to,
   sentAt,
   saved = true,
+  address,
+  figures,
   onReset,
 }: {
   tx: `0x${string}`;
   to: Exclude<AptosDestination, "stellar">;
   sentAt: number;
   saved?: boolean;
+  address: string;
+  figures: SentFigures;
   onReset: () => void;
 }) {
   const dest = routeDestination(to);
   const [delivery, setDelivery] = useState<DeliveryView | null>(null);
-  const delivered = delivery?.status === "known" && delivery.state === "delivered";
 
   useEffect(() => {
     let cancelled = false;
@@ -648,6 +761,7 @@ function Forwarded({
       setDelivery(d);
       if (d.status === "known" && d.state === "delivered") {
         remember(null);
+        noteArrived(tx);
         return;
       }
       timer = setTimeout(tick, POLL_MS);
@@ -668,45 +782,20 @@ function Forwarded({
     : delivery;
 
   return (
-    <div className="flex flex-col gap-5">
-      <SubmittedNotice
-        txHash={tx}
-        delivery={shown}
-        destination={{
-          name: dest.name,
-          explorerTxUrl: dest.explorerTxUrl,
-          claimCost: dest.claimCost,
-        }}
-        route={{
-          eta: "This usually takes a few minutes.",
-          burnUrl: explorer(tx),
-          claimHref: `/claim?tx=${encodeURIComponent(tx)}&src=${APTOS_DOMAIN}`,
-        }}
-      />
-      <div className="flex items-center justify-between gap-3">
-        {!delivered &&
-          (saved ? (
-            <p className="max-w-[18rem] text-xs leading-relaxed text-bone/35">
-              Safe to close this tab. Come back on the same browser and it picks up where it left
-              off.
-            </p>
-          ) : (
-            <p className="max-w-[20rem] text-xs leading-relaxed text-bone/45">
-              This browser could not save your transfer. Keep this hash to find it again:{" "}
-              <span className="tabular font-mono text-bone/70">{short(tx)}</span>{" "}
-              <CopyButton value={tx} label="transaction hash" />
-            </p>
-          ))}
-        <Button
-          variant={delivered ? "primary" : "quiet"}
-          size="sm"
-          onClick={onReset}
-          className={delivered ? "ml-auto" : ""}
-        >
-          {delivered ? "Send another" : "Start over"}
-        </Button>
-      </div>
-    </div>
+    <ForwardedProgress
+      from="aptos"
+      sourceName="Aptos"
+      tx={tx}
+      burnUrl={explorer(tx)}
+      delivery={shown}
+      destination={dest}
+      claimHref={`/claim?tx=${encodeURIComponent(tx)}&src=${APTOS_DOMAIN}`}
+      eta="This usually takes a few minutes."
+      address={address}
+      figures={figures}
+      saved={saved}
+      onReset={onReset}
+    />
   );
 }
 
@@ -746,6 +835,8 @@ function ToStellar({
   tx,
   relayerEnabled,
   stellarAddress,
+  address,
+  figures,
   claim,
   onConnectStellar,
   onReset,
@@ -753,6 +844,8 @@ function ToStellar({
   tx: `0x${string}`;
   relayerEnabled: boolean;
   stellarAddress: string | null;
+  address: string;
+  figures: SentFigures;
   claim: (payer: string) => Promise<{ hash: string; delivered: boolean }>;
   onConnectStellar: () => void;
   onReset: () => void;
@@ -796,6 +889,7 @@ function ToStellar({
         if (state === "complete" && body.delivered) {
           setDelivery({ kind: "done", hash: null });
           remember(null);
+          noteArrived(tx);
           return;
         }
         if (state === "complete" && body.refusal) {
@@ -819,6 +913,7 @@ function ToStellar({
             setDelivery(next);
             if (next.kind === "done") {
               remember(null);
+              noteArrived(tx);
               return;
             }
             if (next.kind === "stuck") {
@@ -859,6 +954,7 @@ function ToStellar({
       const r = await claim(stellarAddress);
       setDelivery({ kind: "done", hash: r.delivered ? null : r.hash });
       remember(null);
+      noteArrived(tx);
     } catch (err) {
       setClaimError(reportError("aptos claim on stellar failed", err));
     } finally {
@@ -867,28 +963,31 @@ function ToStellar({
   }
 
   return (
-    <div className="flex flex-col gap-5">
-      {pollError && (
-        <Notice tone="info" title="We can't reach the status service right now">
-          Your transfer is safe on chain; this page keeps trying.
-        </Notice>
-      )}
-      <Progress
-        digest={tx}
-        attest={attest}
-        delivery={delivery}
-        relayerEnabled={relayerEnabled}
-        recipient={recipient}
-        stellarAddress={stellarAddress}
-        claiming={claiming}
-        claimError={claimError}
-        onClaim={onClaim}
-        onConnectStellar={onConnectStellar}
-        onRetry={() => setDelivery({ kind: "idle" })}
-        onReset={onReset}
-        sourceName="Aptos"
-        burnUrl={explorer(tx)}
-      />
-    </div>
+    <Progress
+      digest={tx}
+      from="aptos"
+      sourceName="Aptos"
+      burnUrl={explorer(tx)}
+      attest={attest}
+      delivery={delivery}
+      relayerEnabled={relayerEnabled}
+      recipient={recipient}
+      address={address}
+      figures={figures}
+      stellarAddress={stellarAddress}
+      claiming={claiming}
+      claimError={claimError}
+      onClaim={onClaim}
+      onConnectStellar={onConnectStellar}
+      onRetry={() => setDelivery({ kind: "idle" })}
+      onReset={onReset}
+      notices={
+        pollError ? (
+          <Notice tone="info" title="We can't reach the status service right now" className="mt-3">
+            Your transfer is safe on chain; this page keeps trying.
+          </Notice>
+        ) : null
+      }
+    />
   );
 }

@@ -7,6 +7,7 @@ import {
   checkAddressOn,
   checkSolanaAddress,
   flatFeeFor,
+  formatUsdc6,
   isEvmChainId,
   planEvmFee,
 } from "@xebra/sdk/core";
@@ -14,16 +15,29 @@ import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { CHAIN_NAMES } from "../../components/bridge/chain-glyph";
 import { ChainPicker, PickerLabel } from "../../components/bridge/chain-picker";
-import { EvmQuotePanel } from "../../components/bridge/evm-quote-panel";
-import { SubmittedNotice } from "../../components/bridge/receipt";
-import { RecipientPanel, UseMyWallet } from "../../components/bridge/recipient-panels";
+import { CopyButton, DeliveryStatus } from "../../components/bridge/receipt";
+import { UseMyWallet } from "../../components/bridge/recipient-panels";
+import { SolanaReceiveLine } from "../../components/bridge/send-receiver";
+import {
+  AddressField,
+  AmountField,
+  CoinLogo,
+  DonePass,
+  MovingScreen,
+  type ReviewRow,
+  ReviewScreen,
+  SendCta,
+  TheyGet,
+  today,
+} from "../../components/bridge/send-ui";
 import { Button } from "../../components/ui/button";
-import { Field, Input } from "../../components/ui/field";
-import { ArrowRight } from "../../components/ui/icons";
 import { Notice } from "../../components/ui/notice";
 import { type SuiSigner, useWallets } from "../../components/wallet/wallet-provider";
+import { takeCarriedAddress } from "../../lib/address-family";
 import { type DeliveryView, getDelivery, getRouteHealth } from "../../lib/circle-status";
 import { reportError } from "../../lib/format-error";
+import { unitsToInput } from "../../lib/max-amount";
+import { noteArrived, noteSent } from "../../lib/my-transfers";
 import {
   type RouteDestination,
   feeDestination,
@@ -31,6 +45,7 @@ import {
 } from "../../lib/route-destination";
 import { type RecipientResolution, resolveRecipient } from "../../lib/solana-recipient";
 import { findBurnAfterFailure, lastSuiBurn, sendFailureMessage } from "../../lib/sui-send-check";
+import { useUsdcBalance } from "../../lib/use-usdc-balance";
 import { signAndExecuteSui } from "../../lib/wallets/sui";
 
 /**
@@ -109,7 +124,7 @@ export function SuiDestinationPicker({
   disabled?: boolean;
 }) {
   return (
-    <div className="min-w-0">
+    <div className="field min-w-0">
       <PickerLabel>Send to</PickerLabel>
       <ChainPicker
         legend="Destination chain"
@@ -140,30 +155,207 @@ function parseAmount(input: string): bigint | null {
   return v > 0n ? v : null;
 }
 
+const shortHash = (s: string) => `${s.slice(0, 6)}…${s.slice(-4)}`;
+
 /**
- * The form and, once burned, the receipt. `walletSection` and `picker` belong to the Sui transfer
- * around it, so switching destination keeps the connected wallet. The wallet itself is the one
- * connected in the wallet modal (`signer`).
+ * The review's cost rows for a route Circle forwards, from the same plan the quote panel used to
+ * show: what leaves the wallet, then each fee taken out of it.
+ */
+export function feeRows(amount: bigint, plan: Extract<FeePlan, { ok: true }>): ReviewRow[] {
+  return [
+    {
+      label: "You pay",
+      value: (
+        <>
+          <CoinLogo /> {formatUsdc6(amount)} USDC
+        </>
+      ),
+    },
+    { label: "Delivery fee", value: `− ${formatUsdc6(plan.deliveryFee)} USDC` },
+    ...(plan.speedFee > 0n
+      ? [{ label: "Fast transfer fee", value: `− ${formatUsdc6(plan.speedFee)} USDC` }]
+      : []),
+    ...(plan.xebraFee > 0n
+      ? [{ label: "Xebra fee", value: `− ${formatUsdc6(plan.xebraFee)} USDC` }]
+      : []),
+  ];
+}
+
+/** What the done screen shows, when the form still knows it: never filled with an example. */
+export interface SentFigures {
+  got: string | null;
+  paid: string | null;
+  fees: string | null;
+}
+
+const usdcOrDash = (v: string | null | undefined) => (v ? `${v} USDC` : "—");
+
+/**
+ * A burn Circle forwards, after it is signed: on its way until Circle has delivered it, then the
+ * boarding pass. Shared by the transfers that start on Sui, Solana and Aptos.
+ */
+export function ForwardedProgress({
+  from,
+  sourceName,
+  tx,
+  burnUrl,
+  delivery,
+  destination,
+  claimHref,
+  eta,
+  address,
+  figures,
+  saved = true,
+  notices,
+  onReset,
+}: {
+  from: string;
+  sourceName: string;
+  tx: string;
+  burnUrl: string;
+  /** Circle's answer, with an early "claimable" already shown as forwarding. */
+  delivery: DeliveryView | null;
+  destination: Pick<RouteDestination, "id" | "name" | "explorerTxUrl" | "claimCost">;
+  claimHref: string;
+  eta: string;
+  /** The address it was sent to, when this tab still knows it. */
+  address: string;
+  figures?: SentFigures | undefined;
+  saved?: boolean | undefined;
+  notices?: React.ReactNode;
+  onReset: () => void;
+}) {
+  const known = delivery?.status === "known" ? delivery : null;
+  const burnLink = (
+    <a href={burnUrl} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+      {sourceName} transaction {shortHash(tx)}
+    </a>
+  );
+
+  if (known?.state === "delivered") {
+    return (
+      <DonePass
+        from={from}
+        to={destination.id}
+        address={address}
+        got={{ label: "They got about", amount: figures?.got ?? "—" }}
+        paid={usdcOrDash(figures?.paid)}
+        fees={usdcOrDash(figures?.fees)}
+        date={today()}
+        onAgain={onReset}
+        share={{
+          text: `USDC sent from ${sourceName} to ${destination.name} with Xebra.`,
+          url: burnUrl,
+        }}
+        details={[
+          burnLink,
+          ...(known.forwardTxHash
+            ? [
+                <a
+                  key="fwd"
+                  href={destination.explorerTxUrl(known.forwardTxHash)}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {destination.name} transaction {shortHash(known.forwardTxHash)}
+                </a>,
+              ]
+            : []),
+        ]}
+      />
+    );
+  }
+
+  const attested = known !== null && known.state !== "waiting";
+  const nowLine =
+    delivery?.status === "unknown"
+      ? "Checking with Circle"
+      : known?.state === "forwarding"
+        ? `Circle is delivering to ${destination.name}`
+        : known?.state === "failed"
+          ? `Circle could not deliver it to ${destination.name}`
+          : known?.state === "claimable"
+            ? `Ready to claim on ${destination.name}`
+            : "Waiting for Circle to confirm";
+
+  return (
+    <MovingScreen
+      lede={`Circle moves it to ${destination.name}. ${eta} Nothing for you to do.`}
+      steps={["You approve", `Leaves ${sourceName}`, "Circle confirms", "They get it"]}
+      done={attested ? 3 : 2}
+      nowLine={nowLine}
+      stuck={
+        <>
+          Your USDC is not lost. Once Circle confirms it, anyone can finish it on the{" "}
+          <a href={claimHref}>claim page</a>.
+        </>
+      }
+    >
+      {notices}
+      {(delivery?.status === "unknown" ||
+        known?.state === "failed" ||
+        known?.state === "claimable") && (
+        <DeliveryStatus
+          delivery={delivery}
+          txHash={tx}
+          destination={destination}
+          route={{ claimHref }}
+        />
+      )}
+      <p className="hint">{burnLink}</p>
+      {saved ? (
+        <p className="hint">
+          Safe to close this tab. Come back on the same browser and it picks up where it left off.
+        </p>
+      ) : (
+        <p className="hint">
+          This browser could not save your transfer. Keep this hash to find it again:{" "}
+          <span className="tabular font-mono">{shortHash(tx)}</span>{" "}
+          <CopyButton value={tx} label="transaction hash" />
+        </p>
+      )}
+      <div className="mt-3">
+        <Button variant="quiet" size="sm" onClick={onReset}>
+          Start over
+        </Button>
+      </div>
+    </MovingScreen>
+  );
+}
+
+/**
+ * The form and, once burned, the receipt. `head` belongs to the Sui transfer around it (the From
+ * and To tiles, or the "Send to" picker), so switching destination keeps the connected wallet. The
+ * wallet itself is the one connected in the wallet modal (`signer`).
  */
 export function SuiForwarded({
   to,
   signer,
-  maxUsdc,
-  walletSection,
-  picker,
+  head,
   onBusyChange,
+  options,
+  onSwitch,
 }: {
   to: SuiForwardedId;
+  /** Every chain Sui sends to, and how to change to one, for "This looks like a … address". */
+  options?: readonly string[] | undefined;
+  onSwitch?: ((chain: string) => void) | undefined;
   signer: SuiSigner | null;
+  /** The server's per-transfer limit; it refuses a larger burn before anything is signed. */
   maxUsdc: string | null;
-  walletSection: React.ReactNode;
-  picker: React.ReactNode;
+  /** Shown above the send screen only. */
+  head: React.ReactNode;
   onBusyChange?: (busy: boolean) => void;
 }) {
   const chain: RouteDestination = useMemo(() => routeDestination(to), [to]);
   const { connections, open: openWallets } = useWallets();
   const [amount, setAmount] = useState("");
   const [recipient, setRecipient] = useState("");
+  // An address that asked for this chain ("Switch to …") arrives with it.
+  useEffect(() => {
+    const carried = takeCarriedAddress(to);
+    if (carried) setRecipient(carried);
+  }, [to]);
   // A health reading only counts for the route it was taken for, and on Solana for whether it
   // priced opening the account.
   const [healthState, setHealthState] = useState<{
@@ -172,6 +364,7 @@ export function SuiForwarded({
   } | null>(null);
   const [step, setStep] = useState<"idle" | "preparing" | "signing" | "checking">("idle");
   const [error, setError] = useState<string | null>(null);
+  const [reviewing, setReviewing] = useState(false);
   // The wallet reported an error, but the burn was on Sui anyway.
   const [recovered, setRecovered] = useState(false);
   const [digest, setDigest] = useState<string | null>(null);
@@ -261,6 +454,7 @@ export function SuiForwarded({
       setDelivery(d);
       if (d.status === "known" && d.state === "delivered") {
         remember(null);
+        noteArrived(digest);
         return;
       }
       timer = setTimeout(tick, POLL_MS);
@@ -292,10 +486,20 @@ export function SuiForwarded({
     : plan && !plan.ok && plan.kind === "cap"
       ? plan.reason
       : null;
-  const amountError = plan && !plan.ok && plan.kind !== "cap" ? plan.reason : null;
+  // The connected wallet's USDC on Sui. Null: not read, so no line shows.
+  const balance = useUsdcBalance("sui", signer?.account.address ?? null, digest !== null);
+  const amountError =
+    units !== null && balance !== null && units > balance
+      ? balance === 0n
+        ? "You have no USDC on Sui."
+        : `You have ${formatUsdc6(balance)} USDC. Send that or less.`
+      : plan && !plan.ok && plan.kind !== "cap"
+        ? plan.reason
+        : null;
 
   const canSend =
     Boolean(signer) &&
+    amountError === null &&
     address.ok &&
     !recipientUnverified &&
     plan?.ok === true &&
@@ -361,6 +565,18 @@ export function SuiForwarded({
   function follow(tx: string) {
     const at = Date.now();
     remember({ digest: tx, chain: chain.id, at });
+    if (signer) {
+      noteSent({
+        tx,
+        from: "sui",
+        to: chain.id,
+        sender: signer.account.address,
+        receiver: recipient.trim(),
+        amount: plan?.ok ? formatUsdc6(plan.received) : null,
+        at,
+        href: `/claim?tx=${encodeURIComponent(tx)}&src=${SUI_DOMAIN}`,
+      });
+    }
     setSentAt(at);
     setDelivery(null);
     setDigest(tx);
@@ -368,6 +584,7 @@ export function SuiForwarded({
 
   function startOver() {
     setRecovered(false);
+    setReviewing(false);
     remember(null);
     setDigest(null);
     setDelivery(null);
@@ -384,39 +601,24 @@ export function SuiForwarded({
       ? { status: "known", state: "forwarding", forwardTxHash: null, reason: null }
       : delivery;
     return (
-      <div className="flex flex-col gap-5">
-        {recovered && <RecoveredNotice />}
-        <SubmittedNotice
-          txHash={digest}
-          delivery={shown}
-          destination={{
-            name: chain.name,
-            explorerTxUrl: chain.explorerTxUrl,
-            claimCost: chain.claimCost,
-          }}
-          route={{
-            eta: "This usually takes a few minutes.",
-            burnUrl: `https://suivision.xyz/txblock/${digest}`,
-            claimHref: `/claim?tx=${encodeURIComponent(digest)}&src=${SUI_DOMAIN}`,
-          }}
-        />
-        <div className="flex items-center justify-between gap-3">
-          {!delivered && (
-            <p className="max-w-[18rem] text-xs leading-relaxed text-bone/35">
-              Safe to close this tab. Come back on the same browser and it picks up where it left
-              off.
-            </p>
-          )}
-          <Button
-            variant={delivered ? "primary" : "quiet"}
-            size="sm"
-            onClick={startOver}
-            className={delivered ? "ml-auto" : ""}
-          >
-            {delivered ? "Send another" : "Start over"}
-          </Button>
-        </div>
-      </div>
+      <ForwardedProgress
+        from="sui"
+        sourceName="Sui"
+        tx={digest}
+        burnUrl={`https://suivision.xyz/txblock/${digest}`}
+        delivery={shown}
+        destination={chain}
+        claimHref={`/claim?tx=${encodeURIComponent(digest)}&src=${SUI_DOMAIN}`}
+        eta="This usually takes a few minutes."
+        address={recipient.trim()}
+        figures={{
+          got: plan?.ok ? formatUsdc6(plan.received) : null,
+          paid: plan?.ok && units !== null ? formatUsdc6(units) : null,
+          fees: plan?.ok ? formatUsdc6(plan.fee) : null,
+        }}
+        notices={recovered ? <RecoveredNotice className="mt-3" /> : null}
+        onReset={startOver}
+      />
     );
   }
 
@@ -427,51 +629,93 @@ export function SuiForwarded({
         ? "Confirm in your wallet"
         : step === "checking"
           ? "Checking Sui"
-          : "Burn on Sui";
+          : `Pay ${units !== null ? formatUsdc6(units) : amount.trim()} USDC`;
+
+  const errorNotice = error && (
+    <Notice tone="alarm" title="Could not send" className="mt-5">
+      {error}
+    </Notice>
+  );
+
+  if (reviewing) {
+    return (
+      <ReviewScreen
+        from="sui"
+        to={chain.id}
+        address={recipient.trim()}
+        rows={plan?.ok && units !== null ? feeRows(units, plan) : []}
+        receive={{ amount: plan?.ok ? formatUsdc6(plan.received) : null }}
+        after={[
+          { label: "Network fee", value: "A little SUI, in your wallet", wrap: true },
+          {
+            label: `On ${chain.name}`,
+            value: `Circle delivers it. They need no ${chain.evm ? chain.evm.nativeCurrency.symbol : "SOL"}`,
+            wrap: true,
+          },
+          { label: "Arrives in", value: "A few minutes" },
+        ]}
+        result={
+          quoteError
+            ? { tone: "no", title: "Could not price this transfer", text: quoteError }
+            : plan?.ok
+              ? { tone: "info", title: "Ready to send", text: `Circle moves it to ${chain.name}.` }
+              : undefined
+        }
+        payLabel={label}
+        onPay={send}
+        onBack={() => setReviewing(false)}
+        busy={step !== "idle"}
+        payDisabled={!canSend}
+      >
+        {errorNotice}
+      </ReviewScreen>
+    );
+  }
 
   return (
-    <div className="flex flex-col gap-6">
-      {walletSection}
-      {picker}
+    <>
+      {head}
 
-      <Field
+      <AmountField
         id="sui-evm-amount"
-        label="Amount"
-        hint={maxUsdc !== null ? `USDC on Sui. Up to ${maxUsdc} per transfer.` : "USDC on Sui."}
-        error={amount.trim() !== "" ? amountError : null}
-        trailing={<span className="text-xs text-bone/35">USDC</span>}
-      >
-        <Input
-          id="sui-evm-amount"
-          inputMode="decimal"
-          autoComplete="off"
-          spellCheck={false}
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-          placeholder="0.00"
-          className="tabular h-12 text-base"
-          invalid={amount.trim() !== "" && (units === null || amountError !== null)}
-        />
-      </Field>
+        value={amount}
+        onChange={(v) => {
+          setAmount(v);
+          setError(null);
+        }}
+        error={
+          amount.trim() === ""
+            ? undefined
+            : units === null
+              ? "Enter an amount of USDC, up to 6 decimals."
+              : (amountError ?? undefined)
+        }
+        balance={
+          balance !== null
+            ? { text: formatUsdc6(balance), onMax: () => setAmount(unitsToInput(balance, 6)) }
+            : undefined
+        }
+      />
 
-      <div>
-        <Field
-          id="sui-evm-recipient"
-          label={`${chain.name} address`}
-          hint={`The wallet that receives USDC on ${chain.name}. Circle delivers it; you need no ${chain.evm ? chain.evm.nativeCurrency.symbol : "SOL"}.`}
-          error={recipient.trim() !== "" && !address.ok ? (address.error ?? null) : null}
-        >
-          <Input
-            id="sui-evm-recipient"
-            autoComplete="off"
-            spellCheck={false}
-            value={recipient}
-            onChange={(e) => setRecipient(e.target.value)}
-            placeholder={chain.evm ? "0x…" : "Recipient wallet"}
-            className="h-12 font-mono text-xs placeholder:font-sans"
-            invalid={recipient.trim() !== "" && !address.ok}
-          />
-        </Field>
+      <AddressField
+        id="sui-evm-recipient"
+        label={`Their ${chain.name} address`}
+        value={recipient}
+        onChange={(v) => {
+          setRecipient(v);
+          setError(null);
+        }}
+        placeholder={chain.evm ? "0x…" : "Their Solana wallet"}
+        disabled={step !== "idle"}
+        receiver={{
+          to: chain.id,
+          from: "sui",
+          options,
+          error: recipient.trim() !== "" && !address.ok ? (address.error ?? null) : null,
+          ok: address.ok && !recipientUnverified,
+          onSwitch,
+        }}
+      >
         <UseMyWallet
           family={chain.evm ? "evm" : "solana"}
           connection={chain.evm ? connections.evm : connections.solana}
@@ -480,40 +724,29 @@ export function SuiForwarded({
           onConnect={openWallets}
         />
         {!chain.evm && (
-          <RecipientPanel
-            resolving={resolving}
-            recipient={solanaRecipient}
-            addressValid={address.ok}
-          />
+          <SolanaReceiveLine resolving={resolving} recipient={solanaRecipient} valid={address.ok} />
         )}
-      </div>
+      </AddressField>
 
-      {(units !== null || quoteError) && (
-        <div className="-mt-6">
-          <EvmQuotePanel
-            amount={units}
-            plan={plan}
-            error={quoteError}
-            sourceName="Sui"
-            destinationName={chain.name}
-          />
-        </div>
-      )}
+      <TheyGet
+        value={plan?.ok ? formatUsdc6(plan.received) : null}
+        pending={units === null || quoteError || amountError ? "—" : "…"}
+        htmlFor="sui-evm-amount"
+      />
 
-      {error && (
-        <Notice tone="alarm" title="Could not send">
-          {error}
+      {quoteError && (
+        <Notice tone="alarm" title="Could not price this transfer" className="mb-5">
+          {quoteError}
         </Notice>
       )}
+      {errorNotice}
 
-      <Button
-        size="lg"
-        disabled={!canSend}
-        onClick={send}
-        trailing={<ArrowRight className="h-4 w-4" />}
+      <SendCta
+        disabled={Boolean(signer) && !canSend}
+        onClick={signer ? () => setReviewing(true) : () => openWallets(["sui"])}
       >
-        {label}
-      </Button>
-    </div>
+        {signer ? "Continue" : "Connect wallet to continue"}
+      </SendCta>
+    </>
   );
 }

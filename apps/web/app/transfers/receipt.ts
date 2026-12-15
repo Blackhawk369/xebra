@@ -1,0 +1,92 @@
+import type { DeliveryState } from "@xebra/cctp-client";
+import { EVM_CHAINS, isEvmChainId } from "@xebra/sdk/core";
+import type { RecordedTransfer, TransfersRecord } from "../../lib/transfers-record";
+
+/**
+ * The rules behind a transfer's receipt page (`/transfers/<source transaction>`), kept pure so they
+ * are tested without the page. Everything shown comes from the public record or from Circle; a
+ * field neither has is left out, never filled in.
+ */
+
+/** A receipt is named by its source transaction: the record keeps one row per transaction. */
+export function receiptHref(t: Pick<RecordedTransfer, "sourceTx">): string {
+  return `/transfers/${encodeURIComponent(t.sourceTx)}`;
+}
+
+const sameTx = (a: string, b: string) =>
+  a === b || (/^(0x)?[0-9a-fA-F]+$/.test(a) && a.toLowerCase() === b.toLowerCase());
+
+export function findTransfer(record: TransfersRecord, tx: string): RecordedTransfer | null {
+  const wanted = tx.trim();
+  if (!wanted) return null;
+  return record.transfers.find((t) => sameTx(t.sourceTx, wanted)) ?? null;
+}
+
+const usdc = (n: number, digits: number) =>
+  `${n.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: 6 })} USDC`;
+
+/** What the pass prints. `null` means the record does not have it, so the pass leaves it out. */
+export function receiptFigures(t: RecordedTransfer): {
+  sent: string | null;
+  fees: string | null;
+  date: string;
+} {
+  const known = [t.xebraFee, t.circleFee].filter((f): f is number => f !== null);
+  const fees = known.length ? Math.round(known.reduce((a, b) => a + b, 0) * 1e6) / 1e6 : null;
+  return {
+    sent: t.amount === null ? null : usdc(t.amount, 2),
+    fees: fees === null ? null : usdc(fees, 2),
+    date: new Date(t.at).toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      timeZone: "UTC",
+    }),
+  };
+}
+
+const OTHER_DOMAINS: Record<string, number | undefined> = {
+  stellar: undefined,
+  sui: 8,
+  solana: 5,
+  aptos: 9,
+};
+
+/**
+ * The CCTP domain `/api/delivery` takes as `src` (Stellar needs none, so `undefined`), or `null` when
+ * the source is not one Circle can be asked about.
+ */
+export function sourceDomainOf(source: string): number | undefined | null {
+  if (source in OTHER_DOMAINS) return OTHER_DOMAINS[source];
+  if (isEvmChainId(source)) return EVM_CHAINS[source].cctpDomainId;
+  return null;
+}
+
+/**
+ * `signed`: Circle signed it and was not asked to deliver it. Xebra's relayer usually has; the record
+ * just does not see that mint, so the page offers finishing without saying it is stuck.
+ */
+export type Stamp = "arrived" | "moving" | "finish" | "signed" | "unknown";
+
+/**
+ * What the receipt can honestly say. `recorded`: the record has the delivery. `state`: Circle's
+ * answer, or `null` when it could not be asked.
+ */
+export function stampFor(
+  s: { recorded: true } | { recorded: false; state?: DeliveryState | null },
+): Stamp {
+  if (s.recorded) return "arrived";
+  switch (s.state) {
+    case "delivered":
+      return "arrived";
+    case "waiting":
+    case "forwarding":
+      return "moving";
+    case "failed":
+      return "finish";
+    case "claimable":
+      return "signed";
+    default:
+      return "unknown";
+  }
+}

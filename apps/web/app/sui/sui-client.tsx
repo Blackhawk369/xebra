@@ -1,18 +1,39 @@
 "use client";
 
-import { type EvmChainId, XEBRA_FLAT_FEE, formatUsdc6 } from "@xebra/sdk/core";
+import {
+  type EvmChainId,
+  STELLAR_CCTP_DOMAIN,
+  XEBRA_FLAT_FEE,
+  flatFeeFor,
+  formatUsdc6,
+} from "@xebra/sdk/core";
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { CHAIN_NAMES } from "../../components/bridge/chain-glyph";
-import { Badge } from "../../components/ui/badge";
+import {
+  AddressField,
+  AmountField,
+  CoinLogo,
+  DonePass,
+  MovingScreen,
+  ReviewScreen,
+  SendBody,
+  SendCta,
+  TheyGet,
+  today,
+} from "../../components/bridge/send-ui";
+import {
+  StellarReceiveLine,
+  useStellarReceiveCheck,
+} from "../../components/bridge/stellar-receive-check";
 import { Button } from "../../components/ui/button";
-import { cn } from "../../components/ui/cn";
-import { Field, Input } from "../../components/ui/field";
-import { GlassCard, InsetTray } from "../../components/ui/glass-card";
-import { ArrowRight, Check } from "../../components/ui/icons";
+import { GlassCard } from "../../components/ui/glass-card";
 import { Notice } from "../../components/ui/notice";
 import { useWallets } from "../../components/wallet/wallet-provider";
+import { takeCarriedAddress } from "../../lib/address-family";
 import { reportError } from "../../lib/format-error";
+import { unitsToInput } from "../../lib/max-amount";
+import { noteArrived, noteSent } from "../../lib/my-transfers";
 import {
   STELLAR_RECIPIENT_INVALID,
   STELLAR_RECIPIENT_PLACEHOLDER,
@@ -26,9 +47,12 @@ import {
   sendFailureMessage,
 } from "../../lib/sui-send-check";
 import { claimOnStellar } from "../../lib/sui-stellar/claim-client";
+import { firstTo, useRouteSync } from "../../lib/use-route-sync";
+import { useUsdcBalance } from "../../lib/use-usdc-balance";
 import { signAndExecuteSui } from "../../lib/wallets/sui";
 import {
   RecoveredNotice,
+  type SentFigures,
   type SuiDestination,
   SuiDestinationPicker,
   SuiForwarded,
@@ -84,6 +108,13 @@ export function hasRememberedSuiTransfer(): boolean {
 
 const short = (s: string) => `${s.slice(0, 6)}...${s.slice(-4)}`;
 
+function parseAmount(input: string): bigint | null {
+  const m = /^(\d{1,12})(?:\.(\d{1,6}))?$/.exec(input.trim());
+  if (!m) return null;
+  const v = BigInt(m[1] ?? "0") * 1_000_000n + BigInt((m[2] ?? "").padEnd(6, "0") || "0");
+  return v > 0n ? v : null;
+}
+
 type Problem = { text: string; declined: boolean };
 
 function problem(label: string, err: unknown): Problem {
@@ -112,7 +143,10 @@ export function SuiClient({
         ? `Stellar or ${others.map((id) => CHAIN_NAMES[id]).join(" or ")}`
         : "Stellar or the chain you choose";
   return (
-    <main className="mx-auto flex w-full max-w-lg flex-col gap-6 px-4 py-14 sm:px-5 sm:py-20">
+    <main
+      id="content"
+      className="mx-auto flex w-full max-w-lg flex-col gap-6 px-4 py-14 sm:px-5 sm:py-20"
+    >
       <header className="px-1">
         <h1 className="text-2xl font-semibold tracking-tight text-bone [text-wrap:balance]">
           {others.length === 0 ? "Send USDC from Sui to Stellar" : "Send USDC from Sui"}
@@ -123,7 +157,7 @@ export function SuiClient({
         </p>
       </header>
 
-      <Notice tone="info" title="Pilot on mainnet">
+      <Notice tone="info" title="Pilot on mainnet" className="[main:has(.xs-screen)_&]:hidden">
         Real USDC{maxUsdc !== null ? `, up to ${maxUsdc} per transfer` : ""}. Check the recipient
         address twice: the mint goes only to the address you enter, and a burn cannot be undone.
       </Notice>
@@ -151,7 +185,14 @@ export function SuiTransfer({
   embedded = false,
   sourcePicker,
   onBusyChange,
+  to: routeTo,
+  onToChange,
+  onOptions,
 }: {
+  /** The To tile's pick on the send screen; the form's own picker is hidden while it is given. */
+  to?: string;
+  onToChange?: (id: string) => void;
+  onOptions?: (ids: readonly string[]) => void;
   maxUsdc: string | null;
   relayerEnabled: boolean;
   /** EVM chains the server lets Sui send to, delivered by Circle's Forwarding Service. */
@@ -166,9 +207,16 @@ export function SuiTransfer({
   const [recipient, setRecipient] = useState("");
   const [step, setStep] = useState<"idle" | "preparing" | "signing" | "checking">("idle");
   const [error, setError] = useState<Problem | null>(null);
+  const [reviewing, setReviewing] = useState(false);
   // The wallet reported an error, but the burn was on Sui anyway.
   const [recovered, setRecovered] = useState(false);
-  const [to, setTo] = useState<SuiDestination>("stellar");
+  const [to, setTo] = useState<SuiDestination>(() =>
+    firstTo<SuiDestination>(
+      routeTo,
+      ["stellar", ...evmDestinations, ...(solana ? (["solana"] as const) : [])],
+      "stellar",
+    ),
+  );
   const forwardedKey = [...evmDestinations, ...(solana ? ["solana"] : [])].join(",");
 
   const [digest, setDigest] = useState<string | null>(null);
@@ -222,7 +270,22 @@ export function SuiTransfer({
     /^\d{1,12}(\.\d{1,6})?$/.test(amount.trim()) &&
     Number(amount) > Number(formatUsdc6(XEBRA_FLAT_FEE.deliver));
   const recipientOk = readStellarRecipient(recipient) !== null;
-  const canSend = Boolean(wallet && account) && amountOk && recipientOk && step === "idle";
+  // The connected wallet's USDC on Sui. Null: not read, so no line shows.
+  const balance = useUsdcBalance("sui", account?.address ?? null, digest !== null);
+  const overBalance = amountOk && balance !== null && (parseAmount(amount) ?? 0n) > balance;
+  // Can the Stellar account hold USDC? Asked when the address is whole, before any signing.
+  const receive = useStellarReceiveCheck(
+    recipient,
+    to === "stellar",
+    amountOk ? Number(amount) : undefined,
+  );
+  const canSend =
+    Boolean(wallet && account) &&
+    amountOk &&
+    !overBalance &&
+    recipientOk &&
+    !receive.blocks &&
+    step === "idle";
 
   async function send() {
     if (!wallet || !account) return;
@@ -282,6 +345,18 @@ export function SuiTransfer({
 
   function follow(tx: string) {
     remember(tx);
+    if (account) {
+      noteSent({
+        tx,
+        from: "sui",
+        to: "stellar",
+        sender: account.address,
+        receiver: recipient.trim(),
+        amount: gets,
+        at: Date.now(),
+        href: `/claim?tx=${encodeURIComponent(tx)}&src=8`,
+      });
+    }
     setAttest("unknown");
     setDelivery({ kind: "idle" });
     setDigest(tx);
@@ -314,6 +389,7 @@ export function SuiTransfer({
         if (state === "complete" && body.delivered) {
           setDelivery({ kind: "done", hash: null });
           remember(null);
+          if (digest) noteArrived(digest);
           return;
         }
 
@@ -335,11 +411,13 @@ export function SuiTransfer({
           if (result.status === "delivered") {
             setDelivery({ kind: "done", hash: null });
             remember(null);
+            if (digest) noteArrived(digest);
             return;
           }
           if (result.status === "submitted" && result.hash) {
             setDelivery({ kind: "done", hash: result.hash });
             remember(null);
+            if (digest) noteArrived(digest);
             return;
           }
           if (result.status === "refused" || result.status === "failed") {
@@ -368,6 +446,7 @@ export function SuiTransfer({
   function startOver() {
     remember(null);
     completing.current = false;
+    setReviewing(false);
     setDigest(null);
     setAttest("unknown");
     setDelivery({ kind: "idle" });
@@ -385,6 +464,7 @@ export function SuiTransfer({
       const r = await claimOnStellar(stellarKit, stellarAddress, digest);
       setDelivery({ kind: "done", hash: r.delivered ? null : r.hash });
       remember(null);
+      noteArrived(digest);
     } catch (err) {
       setClaimError(reportError("sui claim on stellar failed", err));
     } finally {
@@ -392,24 +472,35 @@ export function SuiTransfer({
     }
   }
 
+  const units = amountOk ? parseAmount(amount) : null;
+  const xebraFee = units !== null ? flatFeeFor(STELLAR_CCTP_DOMAIN, units) : null;
+  const gets =
+    units !== null && xebraFee !== null
+      ? formatUsdc6(units > xebraFee ? units - xebraFee : 0n)
+      : null;
+
   const progress = digest ? (
-    <>
-      {recovered && <RecoveredNotice className="mb-5" />}
-      <Progress
-        digest={digest}
-        attest={attest}
-        delivery={delivery}
-        relayerEnabled={relayerEnabled}
-        recipient={recipientSeen}
-        stellarAddress={stellarAddress}
-        claiming={claiming}
-        claimError={claimError}
-        onClaim={claim}
-        onConnectStellar={() => openWallets(["stellar"])}
-        onRetry={() => setDelivery({ kind: "idle" })}
-        onReset={startOver}
-      />
-    </>
+    <Progress
+      digest={digest}
+      attest={attest}
+      delivery={delivery}
+      relayerEnabled={relayerEnabled}
+      recipient={recipientSeen}
+      address={recipient.trim()}
+      figures={{
+        got: gets,
+        paid: units !== null ? formatUsdc6(units) : null,
+        fees: xebraFee !== null ? formatUsdc6(xebraFee) : null,
+      }}
+      stellarAddress={stellarAddress}
+      claiming={claiming}
+      claimError={claimError}
+      onClaim={claim}
+      onConnectStellar={() => openWallets(["stellar"])}
+      onRetry={() => setDelivery({ kind: "idle" })}
+      onReset={startOver}
+      notices={recovered ? <RecoveredNotice className="mt-3" /> : null}
+    />
   ) : null;
 
   const burnLabel =
@@ -419,13 +510,13 @@ export function SuiTransfer({
         ? "Confirm in your wallet"
         : step === "checking"
           ? "Checking Sui"
-          : "Burn on Sui";
+          : `Pay ${units !== null ? formatUsdc6(units) : amount.trim()} USDC`;
 
-  const walletSection = (
+  // Standalone, nothing else on the page shows the Sui wallet, so it is named here once connected.
+  const walletSection = embedded ? null : (
     <WalletSection
       address={account?.address ?? null}
       walletName={wallet?.name ?? null}
-      onConnect={() => openWallets(["sui"])}
       onDisconnect={() => void disconnectWallet("sui")}
     />
   );
@@ -435,72 +526,163 @@ export function SuiTransfer({
     ...evmDestinations,
     ...(solana ? (["solana"] as const) : []),
   ];
+  useRouteSync<SuiDestination>({
+    to: routeTo,
+    current: to,
+    options: destinations,
+    locked: step !== "idle" || digest !== null,
+    apply: (d) => {
+      setError(null);
+      // An address that asked for Stellar ("Switch to …") arrives with it.
+      if (d === "stellar") {
+        const carried = takeCarriedAddress(d);
+        if (carried) setRecipient(carried);
+      }
+      setTo(d);
+    },
+    onToChange,
+    onOptions,
+  });
   const picker =
-    destinations.length > 1 ? (
+    routeTo === undefined && destinations.length > 1 ? (
       <SuiDestinationPicker
         value={to}
         options={destinations}
         onChange={(d) => {
           setError(null);
+          setReviewing(false);
           setTo(d);
         }}
         disabled={step !== "idle"}
       />
     ) : null;
 
-  const form = (
-    <div className="flex flex-col gap-6">
+  const head = (
+    <>
+      {sourcePicker}
       {walletSection}
       {picker}
+    </>
+  );
 
-      <Field
+  const recipientBad = recipient.trim() !== "" && !recipientOk;
+  const problemNotice = error && <ProblemNotice problem={error} />;
+
+  const form = reviewing ? (
+    <ReviewScreen
+      from="sui"
+      to="stellar"
+      address={recipient.trim()}
+      rows={
+        units !== null && xebraFee !== null
+          ? [
+              {
+                label: "You pay",
+                value: (
+                  <>
+                    <CoinLogo /> {formatUsdc6(units)} USDC
+                  </>
+                ),
+              },
+              { label: "Xebra fee", value: `− ${formatUsdc6(xebraFee)} USDC` },
+              { label: "Delivery fee", value: "None into Stellar" },
+            ]
+          : []
+      }
+      receive={{ amount: gets }}
+      after={[
+        { label: "Network fee", value: "A little SUI, in your wallet", wrap: true },
+        {
+          label: "On Stellar",
+          value: relayerEnabled
+            ? "Xebra finishes it for them"
+            : "You finish it from a Stellar wallet, for a few hundredths of an XLM",
+          wrap: true,
+        },
+      ]}
+      result={{
+        tone: "info",
+        title: "Ready to send",
+        text: relayerEnabled
+          ? "Circle confirms it, then Xebra finishes it on Stellar."
+          : "Circle confirms it, then you finish it on Stellar.",
+      }}
+      payLabel={burnLabel}
+      onPay={send}
+      onBack={() => setReviewing(false)}
+      busy={step !== "idle"}
+      payDisabled={!canSend}
+    >
+      {problemNotice}
+    </ReviewScreen>
+  ) : (
+    <>
+      {head}
+
+      <AmountField
         id="sui-amount"
-        label="Amount"
-        hint={`USDC on Sui${maxUsdc !== null ? `, up to ${maxUsdc} per transfer` : ""}. Xebra takes 0.01 USDC plus 0.01% of it in the same transaction; the recipient gets the rest.`}
-        trailing={<span className="text-xs text-bone/35">USDC</span>}
-      >
-        <Input
-          id="sui-amount"
-          inputMode="decimal"
-          autoComplete="off"
-          spellCheck={false}
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-          placeholder="0.00"
-          className="tabular h-12 text-base"
-          invalid={amount.trim() !== "" && !amountOk}
-        />
-      </Field>
+        hint={maxUsdc !== null ? `Up to ${maxUsdc} USDC per transfer.` : undefined}
+        value={amount}
+        onChange={(v) => {
+          setAmount(v);
+          setError(null);
+        }}
+        error={
+          amount.trim() === ""
+            ? undefined
+            : overBalance && balance !== null
+              ? balance === 0n
+                ? "You have no USDC on Sui."
+                : `You have ${formatUsdc6(balance)} USDC. Send that or less.`
+              : amountOk
+                ? undefined
+                : /^\d{1,12}(\.\d{1,6})?$/.test(amount.trim())
+                  ? `Send more than Xebra's ${formatUsdc6(XEBRA_FLAT_FEE.deliver)} USDC fee.`
+                  : "Enter an amount of USDC, up to 6 decimals."
+        }
+        balance={
+          balance !== null
+            ? { text: formatUsdc6(balance), onMax: () => setAmount(unitsToInput(balance, 6)) }
+            : undefined
+        }
+      />
 
-      <Field
+      <AddressField
         id="sui-recipient"
-        label="Stellar address"
-        hint={stellarRecipientHint(recipient)}
-        error={recipient.trim() !== "" && !recipientOk ? STELLAR_RECIPIENT_INVALID : null}
+        label="Their Stellar address"
+        value={recipient}
+        onChange={(v) => {
+          setRecipient(v);
+          setError(null);
+        }}
+        placeholder={STELLAR_RECIPIENT_PLACEHOLDER}
+        disabled={step !== "idle"}
+        receiver={{
+          to: "stellar",
+          from: "sui",
+          options: destinations,
+          error: recipientBad ? STELLAR_RECIPIENT_INVALID : null,
+          ok: recipientOk && !receive.blocks,
+          onSwitch: onToChange,
+        }}
       >
-        <Input
-          id="sui-recipient"
-          autoComplete="off"
-          spellCheck={false}
-          value={recipient}
-          onChange={(e) => setRecipient(e.target.value)}
-          placeholder={STELLAR_RECIPIENT_PLACEHOLDER}
-          className="h-12 font-mono text-xs"
-          invalid={recipient.trim() !== "" && !recipientOk}
-        />
-      </Field>
+        {!recipientBad && readStellarRecipient(recipient)?.muxed && (
+          <p className="hint">{stellarRecipientHint(recipient)}</p>
+        )}
+        <StellarReceiveLine check={receive.check} />
+      </AddressField>
 
-      {error && <ProblemNotice problem={error} />}
+      <TheyGet value={gets} pending="—" htmlFor="sui-amount" />
 
-      <Button
-        size="lg"
-        disabled={!canSend}
-        onClick={send}
-        trailing={<ArrowRight className="h-4 w-4" />}
+      {problemNotice}
+
+      <SendCta
+        disabled={Boolean(wallet && account) && !canSend}
+        onClick={wallet && account ? () => setReviewing(true) : () => openWallets(["sui"])}
       >
-        {burnLabel}
-      </Button>
-    </div>
+        {wallet && account ? "Continue" : "Connect wallet to continue"}
+      </SendCta>
+    </>
   );
 
   const body =
@@ -509,8 +691,9 @@ export function SuiTransfer({
         to={to}
         signer={signer}
         maxUsdc={maxUsdc}
-        walletSection={walletSection}
-        picker={picker}
+        head={head}
+        options={destinations}
+        onSwitch={onToChange}
         {...(onBusyChange ? { onBusyChange } : {})}
       />
     );
@@ -521,49 +704,20 @@ export function SuiTransfer({
         <h2 id="bridge-heading" className="sr-only">
           Bridge USDC from Sui to {CHAIN_NAMES[to]}
         </h2>
-        <div className="px-5 py-6 sm:px-6">
-          {sourcePicker}
-          <Notice tone="info" title="Pilot on mainnet" className="mb-6">
-            Real USDC{maxUsdc !== null ? `, up to ${maxUsdc} per transfer` : ""}. Check the
-            recipient address twice: the mint goes only to the address you enter, and a burn cannot
-            be undone.
-          </Notice>
-          {body ?? progress ?? form}
-        </div>
+        <SendBody>{body ?? progress ?? form}</SendBody>
       </>
     );
   }
 
-  if (body) {
-    return (
-      <GlassCard labelledBy="sui-form-title" spotlight={false}>
-        <div className="p-5 sm:p-6">
-          <h2 id="sui-form-title" className="sr-only">
-            Transfer details
-          </h2>
-          {body}
-        </div>
-      </GlassCard>
-    );
-  }
-
   return (
-    <>
-      {progress ? (
-        <GlassCard labelledBy="sui-progress-title" spotlight={false}>
-          <div className="p-5 sm:p-6">{progress}</div>
-        </GlassCard>
-      ) : (
-        <GlassCard labelledBy="sui-form-title" spotlight={false}>
-          <div className="p-5 sm:p-6">
-            <h2 id="sui-form-title" className="sr-only">
-              Transfer details
-            </h2>
-            {form}
-          </div>
-        </GlassCard>
-      )}
-    </>
+    // `bridge`, as on the send screen: while Review, On the way or Done shows, its own plate stands in
+    // for this card (app/send-ui.css).
+    <GlassCard id="bridge" labelledBy="sui-form-title" spotlight={false}>
+      <h2 id="sui-form-title" className="sr-only">
+        Transfer details
+      </h2>
+      <SendBody>{body ?? progress ?? form}</SendBody>
+    </GlassCard>
   );
 }
 
@@ -584,59 +738,47 @@ function ProblemNotice({ problem }: { problem: Problem }) {
 }
 
 /**
- * The Sui wallet, as the wallet modal connected it: one place to connect, the same connection the
- * top bar shows. Connecting opens the modal on its Sui tab, which lists every Sui wallet the browser
- * has (through the Wallet Standard) and says so when there is none.
+ * The Sui wallet, as the wallet modal connected it, on the standalone page where no top bar shows
+ * it. Connecting is the send button's job; this only names the wallet and lets it go.
  */
 function WalletSection({
   address,
   walletName,
-  onConnect,
   onDisconnect,
 }: {
   address: string | null;
   walletName: string | null;
-  onConnect: () => void;
   onDisconnect: () => void;
 }) {
-  if (address) {
-    return (
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <p className="text-eyebrow font-medium uppercase text-bone/40">Sui wallet</p>
-          <p className="mt-1.5 text-sm text-bone/85">
-            {walletName} <span className="font-mono text-xs text-bone/50">{short(address)}</span>
-          </p>
-        </div>
-        <Button variant="quiet" size="sm" onClick={onDisconnect}>
-          Disconnect
-        </Button>
-      </div>
-    );
-  }
+  if (!address) return null;
   return (
-    <div>
-      <p className="mb-2.5 text-eyebrow font-medium uppercase text-bone/40">Sui wallet</p>
-      <Button variant="secondary" onClick={onConnect} className="w-full">
-        Connect a Sui wallet
-      </Button>
+    <div className="field flex items-center justify-between gap-3">
+      <p className="hint !mt-0">
+        Sui wallet: {walletName} <span className="font-mono">{short(address)}</span>
+      </p>
+      <button type="button" className="sm" onClick={onDisconnect}>
+        Disconnect
+      </button>
     </div>
   );
 }
 
 /**
- * A burn into Stellar on its way: burned, attested, minted. Shared with transfers that start on
- * Solana (`components/bridge/solana-bridge-form.tsx`) and Aptos
+ * A burn into Stellar on its way: burned, attested, minted, then the boarding pass. Shared with
+ * transfers that start on Solana (`components/bridge/solana-bridge-form.tsx`) and Aptos
  * (`components/bridge/aptos-bridge-form.tsx`), which name their own chain and explorer.
  */
 export function Progress({
   digest,
+  from = "sui",
   sourceName = "Sui",
   burnUrl,
   attest,
   delivery,
   relayerEnabled,
   recipient,
+  address,
+  figures,
   stellarAddress,
   claiming,
   claimError,
@@ -644,15 +786,23 @@ export function Progress({
   onConnectStellar,
   onRetry,
   onReset,
+  notices,
 }: {
   digest: string;
+  /** The source chain's id, for its logo. */
+  from?: string;
   sourceName?: string;
   /** Where the burn is shown; Suivision for a Sui digest when omitted. */
   burnUrl?: string;
   attest: Attest;
   delivery: Delivery;
   relayerEnabled: boolean;
+  /** The recipient Circle's message names, once the status says. */
   recipient: string | null;
+  /** The address typed for this transfer, when this tab still knows it. */
+  address?: string | undefined;
+  /** What the done screen shows, when this tab still knows it. */
+  figures?: SentFigures | undefined;
   stellarAddress: string | null;
   claiming: boolean;
   claimError: string | null;
@@ -660,73 +810,88 @@ export function Progress({
   onConnectStellar: () => void;
   onRetry: () => void;
   onReset: () => void;
+  /** Notices from the form (the status service is unreachable, the wallet erred but it went). */
+  notices?: React.ReactNode;
 }) {
   const attested = attest === "complete";
   const done = delivery.kind === "done";
   // The relayer finishes the mint by itself. Without one, or when it gave up, the person who sent
   // it can finish it from their own Stellar wallet and pay the fee.
   const canClaim = attested && !done && (!relayerEnabled || delivery.kind === "stuck");
-  return (
-    <div className="flex flex-col gap-5">
-      <div className="flex items-center justify-between gap-3">
-        <h2 id="sui-progress-title" className="text-sm font-semibold text-bone/85">
-          {done ? "Delivered" : "On its way"}
-        </h2>
-        <Badge tone={done ? "signal" : "neutral"}>{done ? "Complete" : "In progress"}</Badge>
-      </div>
+  const burnLink = (
+    <a
+      href={burnUrl ?? `https://suivision.xyz/txblock/${digest}`}
+      target="_blank"
+      rel="noreferrer"
+      className="underline underline-offset-2"
+    >
+      {sourceName} transaction {short(digest)}
+    </a>
+  );
 
-      <InsetTray>
-        <ol className="flex flex-col gap-4">
-          <Row
-            state="done"
-            title={`Burned on ${sourceName}`}
-            detail={
-              <a
-                className="font-mono text-xs underline decoration-bone/20 underline-offset-4 hover:decoration-bone/60"
-                href={burnUrl ?? `https://suivision.xyz/txblock/${digest}`}
-                target="_blank"
-                rel="noreferrer"
-              >
-                {short(digest)}
-              </a>
-            }
-          />
-          <Row
-            state={attested ? "done" : "active"}
-            title="Attested by Circle"
-            detail={
-              attested ? undefined : (
-                <span className="text-xs text-bone/40">
-                  Usually a minute or two. This page keeps checking.
-                </span>
-              )
-            }
-          />
-          <Row
-            state={done ? "done" : attested ? "active" : "waiting"}
-            title="Minted on Stellar"
-            detail={
-              delivery.kind === "done" && delivery.hash ? (
+  if (done) {
+    return (
+      <DonePass
+        from={from}
+        to="stellar"
+        address={recipient ?? address ?? ""}
+        got={{ amount: figures?.got ?? "—" }}
+        paid={figures?.paid ? `${figures.paid} USDC` : "—"}
+        fees={figures?.fees ? `${figures.fees} USDC` : "—"}
+        date={today()}
+        onAgain={onReset}
+        share={{
+          text: `USDC sent from ${sourceName} to Stellar with Xebra.`,
+          url: burnUrl ?? `https://suivision.xyz/txblock/${digest}`,
+        }}
+        details={[
+          burnLink,
+          ...(delivery.hash
+            ? [
                 <a
-                  className="font-mono text-xs underline decoration-bone/20 underline-offset-4 hover:decoration-bone/60"
+                  key="mint"
                   href={`https://stellar.expert/explorer/public/tx/${delivery.hash}`}
                   target="_blank"
                   rel="noreferrer"
                 >
-                  {short(delivery.hash)}
-                </a>
-              ) : recipient ? (
-                <span className="font-mono text-xs text-bone/40">to {short(recipient)}</span>
-              ) : undefined
-            }
-          />
-        </ol>
-      </InsetTray>
+                  Stellar transaction {short(delivery.hash)}
+                </a>,
+              ]
+            : []),
+        ]}
+      />
+    );
+  }
+
+  const nowLine =
+    delivery.kind === "stuck"
+      ? "The last step on Stellar did not go through"
+      : canClaim
+        ? "Ready for you to claim on Stellar"
+        : delivery.kind === "completing"
+          ? "Xebra is finishing it on Stellar"
+          : attested
+            ? "Circle confirmed it. Finishing it on Stellar"
+            : "Waiting for Circle to confirm";
+
+  return (
+    <MovingScreen
+      lede={
+        relayerEnabled
+          ? "Circle confirms it, then Xebra finishes it on Stellar. Nothing for you to do."
+          : "Circle confirms it, then you finish it from any Stellar wallet."
+      }
+      steps={["You approve", `Leaves ${sourceName}`, "Circle confirms", "They get it"]}
+      done={attested ? 3 : 2}
+      nowLine={nowLine}
+      stuck="Your USDC is not lost. Circle's confirmation is public, so the last step can still be done from any Stellar wallet, here on this page."
+    >
+      {notices}
 
       {delivery.kind === "stuck" && (
-        <Notice tone="alarm" title="The mint did not complete">
+        <Notice tone="alarm" title="The mint did not complete" className="mt-3">
           {delivery.message} Your USDC is not lost. Circle&rsquo;s attestation is public, so the
-          mint can still be completed, and the same digest can be tried again.
+          mint can still be completed, and the same transfer can be tried again.
           <div className="mt-3">
             <Button variant="secondary" size="sm" onClick={onRetry}>
               Try again
@@ -736,7 +901,7 @@ export function Progress({
       )}
 
       {canClaim && (
-        <Notice tone="info" title="Claim it on Stellar">
+        <Notice tone="info" title="Claim it on Stellar" className="mt-3">
           Circle has attested the burn, so the USDC is ready to mint
           {recipient ? ` to ${short(recipient)}` : ""}. Finish it from your own Stellar wallet: you
           sign once and pay the network fee, a few hundredths of an XLM. Any Stellar wallet will do,
@@ -756,56 +921,24 @@ export function Progress({
         </Notice>
       )}
 
-      {done && (
-        <Notice tone="signal" title="USDC minted on Stellar">
-          The recipient now holds the USDC.
-          {delivery.hash ? " The links above show both sides on public explorers." : ""}
-        </Notice>
-      )}
-
-      <div className={cn("flex", done ? "justify-end" : "justify-between")}>
-        {!done && (
-          <p className="max-w-[18rem] text-xs leading-relaxed text-bone/35">
-            Safe to close this tab. Come back to this page on the same browser and it picks up where
-            it left off.
-          </p>
-        )}
-        <Button variant={done ? "primary" : "quiet"} size="sm" onClick={onReset}>
-          {done ? "Send another" : "Start over"}
+      <p className="hint">
+        {burnLink}
+        {recipient ? (
+          <>
+            {" "}
+            to <span className="font-mono">{short(recipient)}</span>
+          </>
+        ) : null}
+      </p>
+      <p className="hint">
+        Safe to close this tab. Come back to this page on the same browser and it picks up where it
+        left off.
+      </p>
+      <div className="mt-3">
+        <Button variant="quiet" size="sm" onClick={onReset}>
+          Start over
         </Button>
       </div>
-    </div>
-  );
-}
-
-function Row({
-  state,
-  title,
-  detail,
-}: {
-  state: "done" | "active" | "waiting";
-  title: string;
-  detail?: React.ReactNode;
-}) {
-  return (
-    <li className="flex items-start gap-3">
-      <span
-        aria-hidden="true"
-        className={cn(
-          "mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full ring-1 ring-inset",
-          state === "done" && "bg-signal/15 text-signal ring-signal/30",
-          state === "active" && "text-bone/70 ring-bone/25 motion-safe:animate-pulse",
-          state === "waiting" && "text-bone/25 ring-bone/10",
-        )}
-      >
-        {state === "done" ? <Check className="h-3 w-3" /> : null}
-      </span>
-      <div className="min-w-0">
-        <p className={cn("text-sm", state === "waiting" ? "text-bone/40" : "text-bone/85")}>
-          {title}
-        </p>
-        {detail && <div className="mt-1">{detail}</div>}
-      </div>
-    </li>
+    </MovingScreen>
   );
 }

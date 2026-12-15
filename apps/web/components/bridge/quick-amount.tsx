@@ -22,7 +22,7 @@ export function QuickAmount({
         "transition-colors duration-400 ease-haptic",
         active
           ? "bg-bone/[0.12] text-bone"
-          : "text-bone/35 hover:bg-bone/[0.06] hover:text-bone/70",
+          : "text-bone/60 hover:bg-bone/[0.06] hover:text-bone/80",
       )}
     >
       {value}
@@ -54,7 +54,7 @@ export function MaxAmount({
         "transition-colors duration-400 ease-haptic",
         active
           ? "bg-bone/[0.12] text-bone"
-          : "text-bone/35 hover:bg-bone/[0.06] hover:text-bone/70",
+          : "text-bone/60 hover:bg-bone/[0.06] hover:text-bone/80",
       )}
     >
       Max

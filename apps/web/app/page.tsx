@@ -25,6 +25,8 @@ export async function generateMetadata() {
 
 export default async function HomePage() {
   const routes = (await getDocs()).flatMap((d) => (d.route ? [d.route] : []));
+  // "Recent transfers" under the card is the connected wallet's own (HomeClient); everyone's is
+  // on /transfers.
   return (
     <>
       <HomeClient>

@@ -11,7 +11,9 @@ import { reportError } from "../../lib/format-error";
 import { waitForSignature } from "../../lib/solana-confirm";
 import type { ClassifiedError } from "../../lib/wallet-error";
 import { classifyClaimError } from "./claim-error";
+import { claimKind } from "./claim-kind";
 import { EvmClaim } from "./evm-claim";
+import { StellarClaim } from "./stellar-claim";
 import { SuiClaim, type SuiClaimTarget } from "./sui-claim";
 
 /**
@@ -41,7 +43,8 @@ import { SuiClaim, type SuiClaimTarget } from "./sui-claim";
  *
  * (An EVM claim is the destination chain's gas, and nothing else: `evm-claim.tsx`. A Sui claim is
  * a little SUI for gas: `sui-claim.tsx`. Circle never delivers to Sui, so every transfer into Sui
- * ends here.)
+ * ends here. A Stellar claim is Stellar's network fee in XLM: `stellar-claim.tsx`, for a transfer
+ * into Stellar that Xebra's relayer has not finished.)
  *
  * The transaction fee plus 695,960 lamports of permanent `used_nonce` rent — about 0.0007 SOL —
  * and roughly 0.0015 SOL more if the recipient has no USDC account yet. None of it is recoverable
@@ -202,6 +205,8 @@ export function ClaimClient() {
   const [provider, setProvider] = useState<PhantomProvider | null>(null);
   const [wallet, setWallet] = useState<string | null>(null);
   const [attestation, setAttestation] = useState<Attestation | null>(null);
+  /** The burn the attestation was looked up for, so editing the box afterwards changes nothing. */
+  const [lookedUp, setLookedUp] = useState<string | null>(null);
   /** A 400 from the lookup: the server's error, shown next to the input. */
   const [inputError, setInputError] = useState<string | null>(null);
   /** Circle not answering: a 502/503, or a lookup that timed out. */
@@ -293,6 +298,7 @@ export function ClaimClient() {
     setBusy("Asking Circle for the attestation…");
     setError(null);
     setAttestation(null);
+    setLookedUp(null);
     setInputError(null);
     setCircleUnavailable(null);
     setNeedsOwner(null);
@@ -307,6 +313,7 @@ export function ClaimClient() {
       switch (outcome.kind) {
         case "attestation":
           setAttestation(outcome.attestation);
+          setLookedUp(hash);
           break;
         case "input-error":
           setInputError(outcome.message);
@@ -383,7 +390,10 @@ export function ClaimClient() {
   }
 
   return (
-    <main className="mx-auto flex w-full max-w-lg flex-col gap-6 px-4 py-16 sm:px-5 sm:py-24">
+    <main
+      id="content"
+      className="mx-auto flex w-full max-w-lg flex-col gap-6 px-4 py-16 sm:px-5 sm:py-24"
+    >
       <header className="px-1">
         <h1 className="text-2xl font-semibold tracking-tight text-bone [text-wrap:balance]">
           Claim a transfer yourself
@@ -506,16 +516,21 @@ export function ClaimClient() {
         />
       )}
 
-      {attestation?.status === "complete" &&
-        !attestation.evm &&
-        !attestation.sui &&
-        attestation.destinationDomain !== SOLANA_DOMAIN && (
-          <Notice tone="alarm" title="This page cannot claim on that chain">
-            Circle attested this transfer for a destination (CCTP domain{" "}
-            {attestation.destinationDomain}) that this page does not submit to. The attestation is
-            still valid and can be submitted with any CCTP tool.
-          </Notice>
-        )}
+      {attestation?.status === "complete" && claimKind(attestation) === "stellar" && lookedUp && (
+        <StellarClaim
+          key={attestation.attestation}
+          sourceDomain={attestation.sourceDomainId}
+          tx={lookedUp}
+        />
+      )}
+
+      {attestation?.status === "complete" && claimKind(attestation) === "unsupported" && (
+        <Notice tone="alarm" title="This page cannot claim on that chain">
+          Circle attested this transfer for a destination (CCTP domain{" "}
+          {attestation.destinationDomain}) that this page does not submit to. The attestation is
+          still valid and can be submitted with any CCTP tool.
+        </Notice>
+      )}
 
       {attestation?.status === "complete" && isSolanaBound(attestation) && alreadyMinted && (
         <Notice tone="signal" title="Already minted">

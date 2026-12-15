@@ -20,6 +20,7 @@ import {
 } from "@xebra/sdk/core";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { takeCarriedAddress } from "../../lib/address-family";
 import {
   type BridgeChainConfig,
   type BridgeQuote,
@@ -37,10 +38,12 @@ import { env, isCctpRailConfigured } from "../../lib/env";
 import { formatError, reportError } from "../../lib/format-error";
 import { linkFields } from "../../lib/link-prefill";
 import { unitsToInput } from "../../lib/max-amount";
+import { noteArrived, noteSent } from "../../lib/my-transfers";
 import { type RecipientResolution, resolveRecipient } from "../../lib/solana-recipient";
 import { relayToSui, suiRelayAvailable } from "../../lib/stellar-sui-relay";
 import { recallStellarTransfer, rememberStellarTransfer } from "../../lib/stellar-transfer";
 import { useLastActivity, usePageVisible } from "../../lib/use-page-visible";
+import { firstTo, useRouteSync } from "../../lib/use-route-sync";
 import {
   type ErrorContext,
   type UserError,
@@ -86,26 +89,26 @@ import {
 } from "../../lib/wallets/veil";
 import { Button } from "../ui/button";
 import { ErrorNotice } from "../ui/error-notice";
-import { Field, Input } from "../ui/field";
-import { InsetTray } from "../ui/glass-card";
-import { ArrowRight } from "../ui/icons";
 import { Notice } from "../ui/notice";
 import { StripeRule } from "../ui/stripe-rule";
 import { useWallets } from "../wallet/wallet-provider";
-import { BeneficiaryPicker } from "./beneficiary-picker";
 import { ChainPicker, PickerLabel } from "./chain-picker";
-import { MaxAmount, QUICK_AMOUNTS, QuickAmount } from "./quick-amount";
-import { CopyButton, SubmittedNotice } from "./receipt";
-import {
-  ArcRecipientPanel,
-  RecipientPanel,
-  SuiNameStatus,
-  SuiRecipientPanel,
-  UseMyWallet,
-} from "./recipient-panels";
+import { CopyButton } from "./receipt";
+import { SuiNameStatus, SuiRecipientPanel, UseMyWallet } from "./recipient-panels";
 import { RouteTrack } from "./route-track";
-import { QuotePanel } from "./stellar-quote-panel";
-import { useBeneficiaries } from "./use-beneficiaries";
+import { SolanaReceiveLine } from "./send-receiver";
+import {
+  AddressField,
+  AmountField,
+  CoinLogo,
+  DonePass,
+  MovingScreen,
+  ReviewScreen,
+  SendBody,
+  SendCta,
+  TheyGet,
+  today,
+} from "./send-ui";
 import { useSuiRecipient } from "./use-sui-name";
 import { VeilSource } from "./veil-source";
 
@@ -432,7 +435,14 @@ export function StellarBridgeForm({
   sourcePicker,
   onBusyChange,
   prefill,
+  to,
+  onToChange,
+  onOptions,
 }: {
+  /** The To tile's pick on the send screen; the form's own picker is hidden while it is given. */
+  to?: string;
+  onToChange?: (id: string) => void;
+  onOptions?: (ids: readonly string[]) => void;
   /** The "Send from" control, owned by the screen because it chooses which form this is. */
   sourcePicker?: React.ReactNode;
   /** True while a transfer is being signed or its receipt is on show. */
@@ -449,7 +459,18 @@ export function StellarBridgeForm({
   // today's delivery fees (see `routeMinimum` below), so a first transfer can still be small.
   const [amountInput, setAmountInput] = useState("5");
   const [destination, setDestination] = useState("");
-  const [destId, setDestId] = useState<DestinationId>("solana");
+  const [destId, setDestId] = useState<DestinationId>(() =>
+    firstTo<DestinationId>(
+      to,
+      [
+        "solana",
+        ...(env.arcEnabled ? (["arc"] as const) : []),
+        ...env.stellarSendsTo,
+        ...(env.stellarToSui ? (["sui"] as const) : []),
+      ] as DestinationId[],
+      "solana",
+    ),
+  );
   // Every destination the wrapper has committed, with its switches and caps. `undefined` while the
   // first read is out; `null` when it could not be read.
   const [domains, setDomains] = useState<Map<number, DomainForwardConfig> | null | undefined>(
@@ -461,7 +482,9 @@ export function StellarBridgeForm({
   // Xebra's Sui relayer: whether this deployment runs it, whether the person ticked the box, and
   // whether the transfer on the receipt was sent with it.
   const [suiRelayOffered, setSuiRelayOffered] = useState(false);
-  const [paySuiGas, setPaySuiGas] = useState(false);
+  // On by default: Xebra pays the Sui gas unless the person unticks it (owner, 2026-12-14: people
+  // who did not see the box should not be left to claim it themselves).
+  const [paySuiGas, setPaySuiGas] = useState(true);
   const [sentRelayed, setSentRelayed] = useState(false);
   const [quote, setQuote] = useState<BridgeQuote | null>(null);
   const [quoting, setQuoting] = useState(false);
@@ -495,6 +518,8 @@ export function StellarBridgeForm({
   const confirmedTxHash = burnReceipt?.kind === "burned" ? burnReceipt.txHash : null;
   // Circle's own account of the transfer. `null` until the first answer.
   const [delivery, setDelivery] = useState<DeliveryView | null>(null);
+  /** The review screen, between Continue and paying. */
+  const [reviewing, setReviewing] = useState(false);
   const [pollError, setPollError] = useState<string | null>(null);
   const [stalled, setStalled] = useState(false);
   // Whether Circle looks able to carry a transfer right now. `null` means not checked or the check
@@ -506,7 +531,6 @@ export function StellarBridgeForm({
   // The wrapper's fee and floor, which set how small a transfer to this destination can be.
   const [feeParams, setFeeParams] = useState<FeeParams | null>(null);
   const [recipient, setRecipient] = useState<RecipientResolution | null>(null);
-  const book = useBeneficiaries();
   // Whose balance it is travels with it, so switching which balance Veil sends never shows the
   // other one's number.
   const [balanceRead, setBalance] = useState<{ owner: string; value: bigint } | null>(null);
@@ -927,10 +951,19 @@ export function StellarBridgeForm({
       if (next.kind !== "waiting-stellar") {
         setBurnReceipt(next);
         if (next.kind === "failed" || next.kind === "not-sent") rememberStellarTransfer(null);
-        if (next.kind === "burned") {
-          // A Sui address is never saved to the address book (its family has no list).
-          const family = addressFamily(sentTo);
-          if (family !== "sui") book.remember(family, destination);
+        if (next.kind === "burned" && address) {
+          // Listed once the burn is on chain: only an address actually sent to counts as
+          // "sent before", and only a transfer that left shows under Recent transfers.
+          noteSent({
+            tx: burnReceipt.txHash,
+            from: "stellar",
+            to: sentTo,
+            sender: address,
+            receiver: destination.trim(),
+            amount: null,
+            at: Date.now(),
+            href: `/claim?tx=${encodeURIComponent(burnReceipt.txHash)}`,
+          });
         }
         return;
       }
@@ -943,7 +976,7 @@ export function StellarBridgeForm({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [burnReceipt, config.horizonUrl, sentTo, destination, book.remember]);
+  }, [burnReceipt, config.horizonUrl, sentTo, destination, address]);
 
   // Poll until Circle reports an outcome.
   //
@@ -985,7 +1018,10 @@ export function StellarBridgeForm({
 
       // Delivered is the end: nothing left to come back for. Failed and claimable stay saved, since
       // those still need the owner to finish them at `/claim`.
-      if (result.status === "known" && result.state === "delivered") rememberStellarTransfer(null);
+      if (result.status === "known" && result.state === "delivered") {
+        rememberStellarTransfer(null);
+        noteArrived(confirmedTxHash);
+      }
 
       const settled =
         result.status === "known" &&
@@ -1113,12 +1149,27 @@ export function StellarBridgeForm({
     if (id === destId) return;
     // Between EVM chains the address stays: the same key controls the same address on each, and
     // it is checked again against the new chain's own unsafe addresses. To or from Solana it is
-    // cleared, because an address valid on one is never valid on the other.
-    if (addressFamily(id) !== addressFamily(destId)) setDestination("");
+    // cleared, because an address valid on one is never valid on the other, unless the address
+    // itself asked for this chain ("Switch to …").
+    const carried = takeCarriedAddress(id);
+    if (carried) setDestination(carried);
+    else if (addressFamily(id) !== addressFamily(destId)) setDestination("");
     setDestId(id);
     setSubmitError(null);
     setBurnReceipt((prev) => (prev?.kind === "failed" || prev?.kind === "not-sent" ? null : prev));
   }
+
+  useRouteSync<DestinationId>({
+    to,
+    current: destId,
+    options: destinations.map((d) => d.id),
+    // Only once the contract was read: a failed read must not shrink the To list to one chain.
+    ready: domains instanceof Map,
+    locked: busy,
+    apply: chooseDestination,
+    onToChange,
+    onOptions,
+  });
 
   const connect = useCallback(
     () => openWallets(["stellar", "solana", "evm", "sui"]),
@@ -1567,10 +1618,18 @@ export function StellarBridgeForm({
         rememberStellarTransfer(null);
       }
       if (nextReceipt.kind === "burned") {
-        // Remembered once the burn is on chain, not when the field is filled: only an address that was
-        // actually sent to belongs in the list.
-        const family = addressFamily(destId);
-        if (family !== "sui") book.remember(family, destination);
+        // Listed once the burn is on chain, not when the field is filled: only an address actually
+        // sent to counts as "sent before", and only a transfer that left shows under Recent transfers.
+        noteSent({
+          tx: hash,
+          from: "stellar",
+          to: destId,
+          sender: address,
+          receiver: target.trim(),
+          amount: quote ? formatUsdc(quote.netBurned - quote.forwardFee) : null,
+          at: Date.now(),
+          href: `/claim?tx=${encodeURIComponent(hash)}`,
+        });
       }
     } catch (err) {
       reportError("transfer failed", err);
@@ -1615,6 +1674,7 @@ export function StellarBridgeForm({
   // because a second send could move the USDC twice.
   function startOver() {
     rememberStellarTransfer(null);
+    setReviewing(false);
     setVeilReady(null);
     setSaved(true);
     setBurnReceipt(null);
@@ -1632,458 +1692,599 @@ export function StellarBridgeForm({
         Bridge USDC from Stellar to {dest.name}
       </h2>
 
-      <div className="px-5 py-5 sm:px-6">
-        <RouteTrack
-          from="stellar"
-          to={destId}
-          active={submitting}
-          fromDetail={
-            spendFrom ? (
-              <span className="tabular font-mono">
-                {spendFrom.slice(0, 4)}…{spendFrom.slice(-4)}
-              </span>
-            ) : address ? (
-              "No spending address yet"
-            ) : (
-              "No wallet connected"
-            )
-          }
-          toDetail={destinationCheck.ok ? "Address checks out" : "Native USDC"}
-        />
-      </div>
+      {/* The From and To tiles show the route when the send screen gives them. */}
+      {to === undefined && (
+        <>
+          <div className="px-5 py-5 sm:px-6">
+            <RouteTrack
+              from="stellar"
+              to={destId}
+              active={submitting}
+              fromDetail={
+                spendFrom ? (
+                  <span className="tabular font-mono">
+                    {spendFrom.slice(0, 4)}…{spendFrom.slice(-4)}
+                  </span>
+                ) : address ? (
+                  "No spending address yet"
+                ) : (
+                  "No wallet connected"
+                )
+              }
+              toDetail={destinationCheck.ok ? "Address checks out" : "Native USDC"}
+            />
+          </div>
 
-      <StripeRule />
+          <StripeRule />
+        </>
+      )}
 
-      <div className="px-5 py-6 sm:px-6">
-        {sourcePicker}
-
-        {sendsWithVeil && address && !txHash && (
-          <VeilSource
-            wallet={address}
-            source={veilSource}
-            onSourceChange={(source) => chooseVeilSpending({ source })}
-            address={choice?.address ?? ""}
-            onAddressChange={typeSpendingAddress}
-            problem={
-              veilSecretPasted
-                ? "That was a secret key, so we cleared it. Never paste a secret key into any website. Paste the spending address, which starts with G."
-                : (spendingInput.problem ?? spendingProblem)
-            }
-            holds={
-              spendingAccount && spendingAccount.usdc !== null
-                ? formatUsdc(spendingAccount.usdc)
-                : null
-            }
-            checking={Boolean(fromSpending && spendFrom && !spendingAccount)}
-            disabled={submitting}
-          />
-        )}
-
-        <Field
-          id="amount"
-          label="You send"
-          error={amountProblem}
-          trailing={
-            <div className="flex items-center gap-1">
-              {QUICK_AMOUNTS.map((preset) => (
-                <QuickAmount
-                  key={preset}
-                  value={preset}
-                  active={amountInput.trim() === preset}
-                  onSelect={setAmountInput}
-                />
-              ))}
-              {maxInput !== null && (
-                <MaxAmount
-                  value={maxInput}
-                  active={amountInput.trim() === maxInput}
-                  onSelect={setAmountInput}
-                />
+      <SendBody>
+        {burnReceipt?.kind === "burned" ? (
+          delivered ? (
+            <DonePass
+              from="stellar"
+              to={sentTo}
+              address={target.trim()}
+              got={{ amount: quote ? formatUsdc(quote.netBurned - quote.forwardFee) : "—" }}
+              paid={quote ? `${formatUsdc(quote.amount)} USDC` : "—"}
+              fees={quote ? `${formatUsdc(quote.fee)} USDC` : "—"}
+              date={today()}
+              onAgain={startOver}
+              share={{
+                text: `USDC sent from Stellar to ${stellarDestination(sentTo).name} with Xebra.`,
+                url: burnReceipt.explorerUrl,
+              }}
+              details={[
+                <a key="tx" href={burnReceipt.explorerUrl} target="_blank" rel="noreferrer">
+                  Stellar transaction {burnReceipt.txHash.slice(0, 6)}…
+                  {burnReceipt.txHash.slice(-4)}
+                </a>,
+              ]}
+            />
+          ) : (
+            <MovingScreen
+              lede={
+                stellarDestination(sentTo).claimOnly
+                  ? (sentRelayed ? SUI_RELAYED_RECEIPT : CLAIM_ONLY_RECEIPT).intro
+                  : `Circle moves it to ${stellarDestination(sentTo).name}. Nothing for you to do.`
+              }
+              steps={["You approve", "Leaves Stellar", "Circle confirms", "They get it"]}
+              done={delivery?.status === "known" && delivery.state === "forwarding" ? 3 : 2}
+              nowLine={
+                delivery?.status === "known" && delivery.state === "forwarding"
+                  ? `Circle is delivering to ${stellarDestination(sentTo).name}`
+                  : "Waiting for Circle to confirm"
+              }
+              stuck={
+                <>
+                  Your USDC is not lost. Once Circle signs it, anyone can finish it on the{" "}
+                  <a href={`/claim?tx=${encodeURIComponent(burnReceipt.txHash)}`}>claim page</a>.
+                </>
+              }
+            >
+              {pollError && !stalled && (
+                <Notice tone="alarm" title={pollError} className="mt-3">
+                  We can&rsquo;t reach the status service right now. Your transfer is not affected;
+                  check {stellarDestination(sentTo).name} for the USDC, or try again shortly.
+                </Notice>
               )}
-            </div>
-          }
-        >
-          <div className="relative">
-            <Input
+              {stalled && (
+                <Notice tone="info" title="Still waiting for delivery" className="mt-3">
+                  <p>
+                    {delivery?.status === "known" && delivery.state === "forwarding"
+                      ? `Circle is delivering to ${stellarDestination(sentTo).name}.`
+                      : "Waiting for Circle to attest the transfer."}
+                  </p>
+                  <p className="mt-1.5">
+                    You can track or complete the transfer on the{" "}
+                    <a
+                      href={`/claim?tx=${encodeURIComponent(burnReceipt.txHash)}`}
+                      className="underline underline-offset-2 hover:text-bone"
+                    >
+                      claim page
+                    </a>
+                    .
+                  </p>
+                </Notice>
+              )}
+              <div className="mt-3 text-center">
+                {!delivered &&
+                  (saved ? (
+                    <p className="max-w-[18rem] text-xs leading-relaxed text-bone/35">
+                      Safe to close this tab. Come back on the same browser and it picks up where it
+                      left off.
+                    </p>
+                  ) : (
+                    <p className="max-w-[20rem] text-xs leading-relaxed text-bone/45">
+                      This browser could not save your transfer. Keep this hash to find it again:{" "}
+                      <span className="tabular font-mono text-bone/70">
+                        {burnReceipt.txHash.slice(0, 6)}...{burnReceipt.txHash.slice(-4)}
+                      </span>{" "}
+                      <CopyButton value={burnReceipt.txHash} label="transaction hash" />
+                    </p>
+                  ))}
+              </div>
+            </MovingScreen>
+          )
+        ) : burnReceipt?.kind === "waiting-stellar" ? (
+          <MovingScreen
+            lede="Stellar is confirming your payment."
+            steps={["You approve", "Leaves Stellar", "Circle confirms", "They get it"]}
+            done={1}
+            nowLine={burnReceipt.statusText}
+            stuck={
+              <>
+                You can track or finish it on the{" "}
+                <a href={`/claim?tx=${encodeURIComponent(burnReceipt.txHash)}`}>claim page</a>.
+              </>
+            }
+          />
+        ) : reviewing ? (
+          <ReviewScreen
+            from="stellar"
+            to={destId}
+            address={target.trim()}
+            rows={
+              quote
+                ? [
+                    {
+                      label: "You pay",
+                      value: (
+                        <>
+                          <CoinLogo /> {formatUsdc(quote.amount)} USDC
+                        </>
+                      ),
+                    },
+                    { label: "Fees", value: `− ${formatUsdc(quote.fee)} USDC` },
+                    ...(quote.remainder > 0n
+                      ? [
+                          {
+                            label: "Stays in your wallet",
+                            value: `${formatUsdc(quote.remainder)} USDC`,
+                          },
+                        ]
+                      : []),
+                  ]
+                : []
+            }
+            receive={{
+              amount: quote ? formatUsdc(quote.netBurned - quote.forwardFee) : null,
+            }}
+            after={[
+              { label: "Network fee", value: "A little XLM, in your wallet", wrap: true },
+              ...(dest.claimOnly
+                ? [
+                    {
+                      label: `On ${dest.name}`,
+                      value: "They claim it, paying a little gas",
+                      wrap: true,
+                    },
+                  ]
+                : []),
+            ]}
+            result={
+              quoteError
+                ? { tone: "no", title: "Could not price this transfer", text: quoteError }
+                : quote
+                  ? {
+                      tone: "info",
+                      title: "Ready to send",
+                      text: `Circle moves it to ${dest.name}.`,
+                    }
+                  : undefined
+            }
+            payLabel={
+              submitting
+                ? (step ?? "Working…")
+                : sendsWithVeil && ready && veilButton === "checking"
+                  ? "Checking the transfer…"
+                  : sendsWithVeil && ready && veilButton === "refresh"
+                    ? "Tap to refresh the price"
+                    : `Pay ${quote ? formatUsdc(quote.amount) : amountInput.trim()} USDC`
+            }
+            onPay={bridge}
+            onBack={() => setReviewing(false)}
+            busy={submitting}
+            payDisabled={
+              !ready || (sendsWithVeil && veilButton !== "send" && veilButton !== "refresh")
+            }
+          >
+            {veilWatching && (
+              <Notice
+                tone="info"
+                title="Making sure nothing left your account"
+                live="polite"
+                className="mt-5"
+              >
+                Veil&apos;s window closed without a result. A transfer it had already sent can still
+                go through for about 2 minutes, so we are watching your balance. Keep this page
+                open, and don&apos;t send again yet.
+              </Notice>
+            )}
+
+            {/* After a send the balance re-reads lower (the burn spent it) while the quote stays, so
+            the shortfall must not show under the receipt. */}
+            {!txHash && shortfall !== null && (
+              <Notice tone="alarm" title="Not enough USDC" className="mt-5">
+                {fromSpending ? "Your spending account" : "This wallet"} holds{" "}
+                <span className="tabular">{formatUsdc(balance ?? 0n)}</span> USDC, and this transfer
+                needs <span className="tabular">{formatUsdc(quote?.amount ?? 0n)}</span> including
+                the fee — <span className="tabular">{formatUsdc(shortfall)}</span> short.
+              </Notice>
+            )}
+
+            {burnReceipt?.kind === "failed" && (
+              <Notice tone="alarm" title="Stellar did not accept the burn" className="mt-5">
+                <p>{burnReceipt.message}</p>
+                <p className="mt-2">
+                  <a
+                    href={burnReceipt.explorerUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-xs text-bone/70 underline decoration-bone/25 underline-offset-[3px] transition-colors duration-200 ease-haptic hover:text-bone hover:decoration-bone/50"
+                  >
+                    View transaction on stellar.expert
+                  </a>
+                </p>
+              </Notice>
+            )}
+
+            {burnReceipt?.kind === "unconfirmed" && (
+              <Notice tone="alarm" title="Could not confirm the burn" className="mt-5">
+                <p>{burnReceipt.message}</p>
+                <p className="tabular mt-2 break-all font-mono text-[0.75rem] text-bone/40">
+                  {burnReceipt.txHash}
+                </p>
+                <p className="mt-2">
+                  <a
+                    href={burnReceipt.explorerUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-xs text-bone/70 underline decoration-bone/25 underline-offset-[3px] transition-colors duration-200 ease-haptic hover:text-bone hover:decoration-bone/50"
+                  >
+                    Check it on stellar.expert
+                  </a>
+                </p>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() =>
+                      setBurnReceipt(
+                        mapStellarBurnResult(
+                          "timeout",
+                          burnReceipt.txHash,
+                          env.stellarNetworkPassphrase,
+                          burnReceipt.deadlineMs,
+                        ),
+                      )
+                    }
+                  >
+                    Check Stellar again
+                  </Button>
+                  {/* The way out once stellar.expert has answered: a refresh no longer clears this. */}
+                  <Button size="sm" variant="quiet" onClick={startOver}>
+                    Start over
+                  </Button>
+                </div>
+              </Notice>
+            )}
+
+            {burnReceipt?.kind === "not-sent" && (
+              <Notice tone="alarm" title="The burn was not sent" className="mt-5">
+                <p>{burnReceipt.message}</p>
+                <p className="tabular mt-2 break-all font-mono text-[0.75rem] text-bone/40">
+                  {burnReceipt.txHash}
+                </p>
+                <p className="mt-2">
+                  <a
+                    href={burnReceipt.explorerUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-xs text-bone/70 underline decoration-bone/25 underline-offset-[3px] transition-colors duration-200 ease-haptic hover:text-bone hover:decoration-bone/50"
+                  >
+                    View transaction on stellar.expert
+                  </a>
+                </p>
+              </Notice>
+            )}
+
+            {shownError && (
+              <ErrorNotice
+                error={shownError}
+                className="mt-5"
+                txUrl={
+                  shownError.txHash
+                    ? stellarExplorerTxUrl(shownError.txHash, env.stellarNetworkPassphrase)
+                    : undefined
+                }
+              />
+            )}
+
+            {!txHash && health?.status === "down" && (
+              <Notice
+                tone="alarm"
+                title={`Circle is not delivering to ${dest.name} right now`}
+                className="mt-5"
+              >
+                <p>{health.reasons[0]}</p>
+                <p className="mt-1.5 text-bone/35">
+                  Bridging is paused so your USDC is not burned into a transfer nobody can complete.
+                  This page checks again every minute.
+                </p>
+              </Notice>
+            )}
+            {!txHash && health?.status === "degraded" && (
+              <p className="mt-5 text-[0.75rem] leading-relaxed text-bone/40">
+                {health.reasons[0]}. You can still bridge.
+              </p>
+            )}
+          </ReviewScreen>
+        ) : (
+          <>
+            {sourcePicker}
+
+            {sendsWithVeil && address && !txHash && (
+              <VeilSource
+                wallet={address}
+                source={veilSource}
+                onSourceChange={(source) => chooseVeilSpending({ source })}
+                address={choice?.address ?? ""}
+                onAddressChange={typeSpendingAddress}
+                problem={
+                  veilSecretPasted
+                    ? "That was a secret key, so we cleared it. Never paste a secret key into any website. Paste the spending address, which starts with G."
+                    : (spendingInput.problem ?? spendingProblem)
+                }
+                holds={
+                  spendingAccount && spendingAccount.usdc !== null
+                    ? formatUsdc(spendingAccount.usdc)
+                    : null
+                }
+                checking={Boolean(fromSpending && spendFrom && !spendingAccount)}
+                disabled={submitting}
+              />
+            )}
+
+            <AmountField
               id="amount"
-              inputMode="decimal"
-              autoComplete="off"
               value={amountInput}
-              onChange={(e) => {
-                setAmountInput(e.target.value);
+              onChange={(v) => {
+                setAmountInput(v);
                 setSubmitError(null);
               }}
-              invalid={Boolean(amountProblem)}
-              aria-invalid={amountProblem ? "true" : undefined}
-              aria-describedby={amountProblem ? "amount-error" : undefined}
-              className="tabular h-16 pr-24 text-[1.75rem] font-medium tracking-[-0.02em]"
+              error={amountProblem}
+              balance={
+                maxInput !== null
+                  ? { text: maxInput, onMax: () => setAmountInput(maxInput) }
+                  : undefined
+              }
             />
-            <span className="pointer-events-none absolute right-5 top-1/2 -translate-y-1/2 text-[0.8125rem] font-medium tracking-[0.02em] text-bone/35">
-              USDC
-            </span>
-          </div>
-        </Field>
 
-        {destinations.length > 1 && (
-          <div className="mt-6">
-            <PickerLabel>Send to</PickerLabel>
-            <ChainPicker
-              legend="Destination chain"
-              name="destination-chain"
-              options={destinations}
-              value={destId}
-              onChange={chooseDestination}
-              disabled={submitting || Boolean(txHash)}
-            />
-          </div>
-        )}
-
-        {domainProblem && !txHash && (
-          <Notice tone="alarm" title={`Not sending to ${dest.name} right now`} className="mt-5">
-            {domainProblem}
-          </Notice>
-        )}
-
-        <Field
-          id="destination"
-          label={dest.addressLabel}
-          className="mt-6"
-          error={destinationCheck.error}
-          hint="Check this carefully. A CCTP transfer cannot be reversed or refunded once signed."
-        >
-          <Input
-            id="destination"
-            spellCheck={false}
-            autoComplete="off"
-            value={destination}
-            onChange={(e) => {
-              setDestination(e.target.value);
-              setSubmitError(null);
-            }}
-            placeholder={destId === "sui" ? "0x… or name.sui" : dest.addressPlaceholder}
-            invalid={Boolean(destinationCheck.error)}
-            aria-invalid={destinationCheck.error ? "true" : undefined}
-            aria-describedby={destinationCheck.error ? "destination-error" : "destination-hint"}
-            className="h-14 font-mono text-sm placeholder:font-sans"
-          />
-        </Field>
-
-        <UseMyWallet
-          family={addressFamily(destId)}
-          connection={connections[addressFamily(destId)]}
-          disabled={submitting || Boolean(txHash)}
-          onUse={setDestination}
-          onConnect={openWallets}
-        />
-
-        {addressFamily(destId) !== "sui" && (
-          <BeneficiaryPicker
-            book={book}
-            family={dest.evm ? "evm" : "solana"}
-            address={destination}
-            disabled={submitting || Boolean(txHash)}
-            onPick={setDestination}
-          />
-        )}
-
-        <SuiNameStatus sui={sui} />
-
-        {dest.claimOnly ? (
-          <SuiRecipientPanel
-            address={target.trim()}
-            name={sui.name}
-            valid={destinationCheck.ok}
-            {...(suiRelayOffered
-              ? {
-                  gas: {
-                    on: paySuiGas,
-                    onChange: setPaySuiGas,
-                    disabled: submitting || Boolean(txHash),
-                  },
-                }
-              : {})}
-          />
-        ) : dest.needsAccountResolution ? (
-          <RecipientPanel
-            resolving={resolving}
-            recipient={recipient}
-            addressValid={destinationCheck.ok}
-          />
-        ) : (
-          <ArcRecipientPanel
-            address={destination.trim()}
-            valid={destinationCheck.ok}
-            chainName={dest.name}
-          />
-        )}
-
-        <QuotePanel
-          quote={quote}
-          loading={quoting}
-          error={quoteError}
-          hasAddress={Boolean(address)}
-          destinationName={dest.name}
-          claimOnly={dest.claimOnly}
-        />
-
-        {veilWatching && (
-          <Notice
-            tone="info"
-            title="Making sure nothing left your account"
-            live="polite"
-            className="mt-5"
-          >
-            Veil&apos;s window closed without a result. A transfer it had already sent can still go
-            through for about 2 minutes, so we are watching your balance. Keep this page open, and
-            don&apos;t send again yet.
-          </Notice>
-        )}
-
-        {/* After a send the balance re-reads lower (the burn spent it) while the quote stays, so
-            the shortfall must not show under the receipt. */}
-        {!txHash && shortfall !== null && (
-          <Notice tone="alarm" title="Not enough USDC" className="mt-5">
-            {fromSpending ? "Your spending account" : "This wallet"} holds{" "}
-            <span className="tabular">{formatUsdc(balance ?? 0n)}</span> USDC, and this transfer
-            needs <span className="tabular">{formatUsdc(quote?.amount ?? 0n)}</span> including the
-            fee — <span className="tabular">{formatUsdc(shortfall)}</span> short.
-          </Notice>
-        )}
-
-        {burnReceipt?.kind === "failed" && (
-          <Notice tone="alarm" title="Stellar did not accept the burn" className="mt-5">
-            <p>{burnReceipt.message}</p>
-            <p className="mt-2">
-              <a
-                href={burnReceipt.explorerUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="text-xs text-bone/70 underline decoration-bone/25 underline-offset-[3px] transition-colors duration-200 ease-haptic hover:text-bone hover:decoration-bone/50"
-              >
-                View transaction on stellar.expert
-              </a>
-            </p>
-          </Notice>
-        )}
-
-        {burnReceipt?.kind === "unconfirmed" && (
-          <Notice tone="alarm" title="Could not confirm the burn" className="mt-5">
-            <p>{burnReceipt.message}</p>
-            <p className="tabular mt-2 break-all font-mono text-[0.75rem] text-bone/40">
-              {burnReceipt.txHash}
-            </p>
-            <p className="mt-2">
-              <a
-                href={burnReceipt.explorerUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="text-xs text-bone/70 underline decoration-bone/25 underline-offset-[3px] transition-colors duration-200 ease-haptic hover:text-bone hover:decoration-bone/50"
-              >
-                Check it on stellar.expert
-              </a>
-            </p>
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <Button
-                size="sm"
-                variant="secondary"
-                onClick={() =>
-                  setBurnReceipt(
-                    mapStellarBurnResult(
-                      "timeout",
-                      burnReceipt.txHash,
-                      env.stellarNetworkPassphrase,
-                      burnReceipt.deadlineMs,
-                    ),
-                  )
-                }
-              >
-                Check Stellar again
-              </Button>
-              {/* The way out once stellar.expert has answered: a refresh no longer clears this. */}
-              <Button size="sm" variant="quiet" onClick={startOver}>
-                Start over
-              </Button>
-            </div>
-          </Notice>
-        )}
-
-        {burnReceipt?.kind === "not-sent" && (
-          <Notice tone="alarm" title="The burn was not sent" className="mt-5">
-            <p>{burnReceipt.message}</p>
-            <p className="tabular mt-2 break-all font-mono text-[0.75rem] text-bone/40">
-              {burnReceipt.txHash}
-            </p>
-            <p className="mt-2">
-              <a
-                href={burnReceipt.explorerUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="text-xs text-bone/70 underline decoration-bone/25 underline-offset-[3px] transition-colors duration-200 ease-haptic hover:text-bone hover:decoration-bone/50"
-              >
-                View transaction on stellar.expert
-              </a>
-            </p>
-          </Notice>
-        )}
-
-        {shownError && (
-          <ErrorNotice
-            error={shownError}
-            className="mt-5"
-            txUrl={
-              shownError.txHash
-                ? stellarExplorerTxUrl(shownError.txHash, env.stellarNetworkPassphrase)
-                : undefined
-            }
-          />
-        )}
-
-        {!txHash && health?.status === "down" && (
-          <Notice
-            tone="alarm"
-            title={`Circle is not delivering to ${dest.name} right now`}
-            className="mt-5"
-          >
-            <p>{health.reasons[0]}</p>
-            <p className="mt-1.5 text-bone/35">
-              Bridging is paused so your USDC is not burned into a transfer nobody can complete.
-              This page checks again every minute.
-            </p>
-          </Notice>
-        )}
-        {!txHash && health?.status === "degraded" && (
-          <p className="mt-5 text-[0.75rem] leading-relaxed text-bone/40">
-            {health.reasons[0]}. You can still bridge.
-          </p>
-        )}
-
-        {burnReceipt?.kind === "burned" ? (
-          <>
-            <SubmittedNotice
-              txHash={burnReceipt.txHash}
-              delivery={delivery}
-              destination={stellarDestination(sentTo)}
-              route={{
-                ...(stellarDestination(sentTo).claimOnly
-                  ? sentRelayed
-                    ? SUI_RELAYED_RECEIPT
-                    : CLAIM_ONLY_RECEIPT
-                  : {}),
-                burnUrl: burnReceipt.explorerUrl,
-              }}
-            />
-            {pollError && !stalled && (
-              <Notice tone="alarm" title={pollError} className="mt-3">
-                We can&rsquo;t reach the status service right now. Your transfer is not affected;
-                check {stellarDestination(sentTo).name} for the USDC, or try again shortly.
-              </Notice>
-            )}
-            {stalled && (
-              <Notice tone="info" title="Still waiting for delivery" className="mt-3">
-                <p>
-                  {delivery?.status === "known" && delivery.state === "forwarding"
-                    ? `Circle is delivering to ${stellarDestination(sentTo).name}.`
-                    : "Waiting for Circle to attest the transfer."}
-                </p>
-                <p className="mt-1.5">
-                  You can track or complete the transfer on the{" "}
-                  <a
-                    href={`/claim?tx=${encodeURIComponent(burnReceipt.txHash)}`}
-                    className="underline underline-offset-2 hover:text-bone"
-                  >
-                    claim page
-                  </a>
-                  .
-                </p>
-              </Notice>
-            )}
-            <div className="mt-3 flex items-center justify-between gap-3">
-              {!delivered &&
-                (saved ? (
-                  <p className="max-w-[18rem] text-xs leading-relaxed text-bone/35">
-                    Safe to close this tab. Come back on the same browser and it picks up where it
-                    left off.
-                  </p>
-                ) : (
-                  <p className="max-w-[20rem] text-xs leading-relaxed text-bone/45">
-                    This browser could not save your transfer. Keep this hash to find it again:{" "}
-                    <span className="tabular font-mono text-bone/70">
-                      {burnReceipt.txHash.slice(0, 6)}...{burnReceipt.txHash.slice(-4)}
-                    </span>{" "}
-                    <CopyButton value={burnReceipt.txHash} label="transaction hash" />
-                  </p>
-                ))}
-              <Button
-                variant={delivered ? "primary" : "quiet"}
-                size="sm"
-                onClick={startOver}
-                className={delivered ? "ml-auto" : ""}
-              >
-                {delivered ? "Send another" : "Start over"}
-              </Button>
-            </div>
-          </>
-        ) : burnReceipt?.kind === "waiting-stellar" ? (
-          <div className="mt-6">
-            <Notice tone="info" title={burnReceipt.statusText}>
-              The transaction was submitted to Stellar and is still awaiting ledger confirmation.
-            </Notice>
-            <InsetTray className="mt-2.5 py-3">
-              <div className="flex items-center gap-3">
-                <span className="tabular min-w-0 flex-1 truncate font-mono text-xs text-bone/45">
-                  {burnReceipt.txHash}
-                </span>
-                <a
-                  href={burnReceipt.explorerUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="shrink-0 text-xs text-bone/70 underline decoration-bone/25 underline-offset-[3px] transition-colors duration-200 ease-haptic hover:text-bone hover:decoration-bone/50"
-                >
-                  View
-                </a>
-                <CopyButton value={burnReceipt.txHash} label="transaction hash" />
+            {to === undefined && destinations.length > 1 && (
+              <div className="mt-6">
+                <PickerLabel>Send to</PickerLabel>
+                <ChainPicker
+                  legend="Destination chain"
+                  name="destination-chain"
+                  options={destinations}
+                  value={destId}
+                  onChange={chooseDestination}
+                  disabled={submitting || Boolean(txHash)}
+                />
               </div>
-              <p className="mt-2.5 flex items-center gap-2 border-t border-bone/[0.06] pt-2.5 text-[0.75rem] text-bone/45">
-                <span className="h-1 w-1 shrink-0 rounded-full bg-signal animate-breathe" />
-                {burnReceipt.statusText}
+            )}
+
+            {domainProblem && !txHash && (
+              <Notice tone="alarm" title={`Not sending to ${dest.name} right now`} className="mb-5">
+                {domainProblem}
+              </Notice>
+            )}
+
+            <AddressField
+              id="destination"
+              label={`Their ${dest.name} address`}
+              value={destination}
+              onChange={(v) => {
+                setDestination(v);
+                setSubmitError(null);
+              }}
+              placeholder={destId === "sui" ? "0x… or name.sui" : dest.addressPlaceholder}
+              disabled={submitting || Boolean(txHash)}
+              receiver={{
+                to: destId,
+                from: "stellar",
+                options: destinations.map((d) => d.id),
+                error: destinationCheck.error ?? null,
+                ok: destinationCheck.ok && !recipientUnverified,
+                onSwitch: onToChange,
+              }}
+            >
+              <UseMyWallet
+                family={addressFamily(destId)}
+                connection={connections[addressFamily(destId)]}
+                disabled={submitting || Boolean(txHash)}
+                onUse={setDestination}
+                onConnect={openWallets}
+              />
+            </AddressField>
+
+            <SuiNameStatus sui={sui} />
+
+            {dest.claimOnly ? (
+              <SuiRecipientPanel
+                address={target.trim()}
+                name={sui.name}
+                valid={destinationCheck.ok}
+                {...(suiRelayOffered
+                  ? {
+                      gas: {
+                        on: paySuiGas,
+                        onChange: setPaySuiGas,
+                        disabled: submitting || Boolean(txHash),
+                      },
+                    }
+                  : {})}
+              />
+            ) : dest.needsAccountResolution ? (
+              <SolanaReceiveLine
+                resolving={resolving}
+                recipient={recipient}
+                valid={destinationCheck.ok}
+              />
+            ) : null}
+
+            <TheyGet
+              value={quote ? formatUsdc(quote.netBurned - quote.forwardFee) : null}
+              pending={address ? (quoting ? "…" : "—") : "—"}
+              htmlFor="amount"
+            />
+
+            {veilWatching && (
+              <Notice
+                tone="info"
+                title="Making sure nothing left your account"
+                live="polite"
+                className="mt-5"
+              >
+                Veil&apos;s window closed without a result. A transfer it had already sent can still
+                go through for about 2 minutes, so we are watching your balance. Keep this page
+                open, and don&apos;t send again yet.
+              </Notice>
+            )}
+
+            {/* After a send the balance re-reads lower (the burn spent it) while the quote stays, so
+            the shortfall must not show under the receipt. */}
+            {!txHash && shortfall !== null && (
+              <Notice tone="alarm" title="Not enough USDC" className="mt-5">
+                {fromSpending ? "Your spending account" : "This wallet"} holds{" "}
+                <span className="tabular">{formatUsdc(balance ?? 0n)}</span> USDC, and this transfer
+                needs <span className="tabular">{formatUsdc(quote?.amount ?? 0n)}</span> including
+                the fee — <span className="tabular">{formatUsdc(shortfall)}</span> short.
+              </Notice>
+            )}
+
+            {burnReceipt?.kind === "failed" && (
+              <Notice tone="alarm" title="Stellar did not accept the burn" className="mt-5">
+                <p>{burnReceipt.message}</p>
+                <p className="mt-2">
+                  <a
+                    href={burnReceipt.explorerUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-xs text-bone/70 underline decoration-bone/25 underline-offset-[3px] transition-colors duration-200 ease-haptic hover:text-bone hover:decoration-bone/50"
+                  >
+                    View transaction on stellar.expert
+                  </a>
+                </p>
+              </Notice>
+            )}
+
+            {burnReceipt?.kind === "unconfirmed" && (
+              <Notice tone="alarm" title="Could not confirm the burn" className="mt-5">
+                <p>{burnReceipt.message}</p>
+                <p className="tabular mt-2 break-all font-mono text-[0.75rem] text-bone/40">
+                  {burnReceipt.txHash}
+                </p>
+                <p className="mt-2">
+                  <a
+                    href={burnReceipt.explorerUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-xs text-bone/70 underline decoration-bone/25 underline-offset-[3px] transition-colors duration-200 ease-haptic hover:text-bone hover:decoration-bone/50"
+                  >
+                    Check it on stellar.expert
+                  </a>
+                </p>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() =>
+                      setBurnReceipt(
+                        mapStellarBurnResult(
+                          "timeout",
+                          burnReceipt.txHash,
+                          env.stellarNetworkPassphrase,
+                          burnReceipt.deadlineMs,
+                        ),
+                      )
+                    }
+                  >
+                    Check Stellar again
+                  </Button>
+                  {/* The way out once stellar.expert has answered: a refresh no longer clears this. */}
+                  <Button size="sm" variant="quiet" onClick={startOver}>
+                    Start over
+                  </Button>
+                </div>
+              </Notice>
+            )}
+
+            {burnReceipt?.kind === "not-sent" && (
+              <Notice tone="alarm" title="The burn was not sent" className="mt-5">
+                <p>{burnReceipt.message}</p>
+                <p className="tabular mt-2 break-all font-mono text-[0.75rem] text-bone/40">
+                  {burnReceipt.txHash}
+                </p>
+                <p className="mt-2">
+                  <a
+                    href={burnReceipt.explorerUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-xs text-bone/70 underline decoration-bone/25 underline-offset-[3px] transition-colors duration-200 ease-haptic hover:text-bone hover:decoration-bone/50"
+                  >
+                    View transaction on stellar.expert
+                  </a>
+                </p>
+              </Notice>
+            )}
+
+            {shownError && (
+              <ErrorNotice
+                error={shownError}
+                className="mt-5"
+                txUrl={
+                  shownError.txHash
+                    ? stellarExplorerTxUrl(shownError.txHash, env.stellarNetworkPassphrase)
+                    : undefined
+                }
+              />
+            )}
+
+            {!txHash && health?.status === "down" && (
+              <Notice
+                tone="alarm"
+                title={`Circle is not delivering to ${dest.name} right now`}
+                className="mt-5"
+              >
+                <p>{health.reasons[0]}</p>
+                <p className="mt-1.5 text-bone/35">
+                  Bridging is paused so your USDC is not burned into a transfer nobody can complete.
+                  This page checks again every minute.
+                </p>
+              </Notice>
+            )}
+            {!txHash && health?.status === "degraded" && (
+              <p className="mt-5 text-[0.75rem] leading-relaxed text-bone/40">
+                {health.reasons[0]}. You can still bridge.
               </p>
-              <p className="mt-2.5 border-t border-bone/[0.06] pt-2.5 text-[0.75rem] text-bone/45">
-                You can track or complete the transfer on the{" "}
-                <a
-                  href={`/claim?tx=${encodeURIComponent(burnReceipt.txHash)}`}
-                  className="underline underline-offset-2 hover:text-bone"
-                >
-                  claim page
-                </a>
-                .
-              </p>
-            </InsetTray>
-          </div>
-        ) : (
-          <Button
-            size="lg"
-            className="mt-6 w-full"
-            disabled={
-              Boolean(address) &&
-              (!ready || (sendsWithVeil && veilButton !== "send" && veilButton !== "refresh"))
-            }
-            onClick={address ? bridge : connect}
-            trailing={<ArrowRight className="h-4 w-4" />}
-          >
-            {!address
-              ? "Connect a Stellar wallet"
-              : submitting
-                ? (step ?? "Working…")
+            )}
+
+            <SendCta
+              disabled={Boolean(address) && (!ready || !spendFrom)}
+              onClick={address ? () => setReviewing(true) : connect}
+            >
+              {!address
+                ? "Connect wallet to continue"
                 : !spendFrom
                   ? "Enter your spending address"
-                  : sendsWithVeil && ready && veilButton === "checking"
-                    ? "Checking the transfer…"
-                    : sendsWithVeil && ready && veilButton === "refresh"
-                      ? "Tap to refresh the price"
-                      : "Bridge USDC"}
-          </Button>
+                  : "Continue"}
+            </SendCta>
+          </>
         )}
-      </div>
+      </SendBody>
     </>
   );
 }

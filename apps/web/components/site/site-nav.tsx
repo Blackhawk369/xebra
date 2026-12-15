@@ -1,89 +1,101 @@
 import Link from "next/link";
 import { XebraWordmark } from "../brand/xebra-mark";
 import { cn } from "../ui/cn";
-import { ArrowRight } from "../ui/icons";
+import { NAV_SM } from "./nav-classes";
+import { type MenuItem, SiteMenu } from "./site-menu";
+import { ThemeFlip } from "./theme-switch";
 
-/** The written pages, in the order a newcomer would read them. */
+/** The sticky strip the pill floats in: 10px from the top on phones, 24px (then 12px) on wider. */
+export const NAV_HEADER =
+  "sticky top-[10px] z-30 mx-auto mt-[10px] w-full max-w-[48rem] px-3 min-[720px]:top-3 min-[720px]:mt-6";
+
+/** The floating nav pill: one solid card, the same on every page. */
+export const NAV_PILL =
+  "relative flex h-14 items-center gap-2 rounded-full border border-line bg-card pl-3.5 pr-2 shadow-[var(--shadow)]";
+
+/** The pages in the pill on wide screens, in the order a newcomer would read them. */
 export const SITE_NAV = [
   { href: "/how-it-works", label: "How it works" },
-  { href: "/routes", label: "Routes" },
   { href: "/fees", label: "Fees" },
   { href: "/security", label: "Security" },
-  { href: "/faq", label: "FAQ" },
+  { href: "/transfers", label: "Transfers" },
+  { href: "/claim", label: "Claim" },
   { href: "https://docs.xebra.exchange", label: "Docs" },
 ] as const;
 
-/**
- * The header on the written pages: the same floating pill as the bridge's, without the wallet
- * (nothing here signs anything), with the pages and a way back to the bridge instead.
- */
-export function ContentHeader({ current }: { current?: string }) {
+/** The same pages in the phone menu, with the way out of trouble first. */
+export const SITE_MENU: readonly MenuItem[] = [
+  { href: "/claim", label: "Claim a transfer", note: "Stuck?" },
+  { href: "/transfers", label: "Transfers" },
+  { href: "/how-it-works", label: "How it works" },
+  { href: "/fees", label: "Fees" },
+  { href: "/security", label: "Security" },
+  { href: "https://docs.xebra.exchange", label: "Docs" },
+];
+
+/** Mark and word, home link. The word drops under 380px so the pill keeps its buttons. */
+export function NavBrand() {
   return (
-    <header className="sticky top-4 z-30 mx-auto w-full max-w-2xl px-1 sm:top-6">
-      <nav
-        aria-label="Site"
-        className={cn(
-          "flex items-center justify-between gap-3 rounded-full py-2 pl-4 pr-2",
-          "bg-obsidian-raised/70 ring-1 ring-inset ring-bone/10 backdrop-blur-xl",
-          "shadow-[0_1px_0_0_hsl(var(--bone)/0.07)_inset,0_16px_40px_-24px_hsl(228_40%_2%/0.9)]",
-        )}
-      >
-        <Link href="/" aria-label="Xebra, the bridge">
-          <XebraWordmark />
-        </Link>
-        <ul className="hidden items-center gap-5 md:flex">
-          {SITE_NAV.map((item) => (
-            <li key={item.href}>
-              <Link
-                href={item.href}
-                aria-current={current === item.href ? "page" : undefined}
-                className={cn(
-                  "text-[0.8125rem] font-medium transition-colors duration-400 ease-haptic",
-                  current === item.href ? "text-bone" : "text-bone/50 hover:text-bone",
-                )}
-              >
-                {item.label}
-              </Link>
-            </li>
-          ))}
-        </ul>
-        <Link
-          href="/#bridge"
-          className={cn(
-            "flex h-9 items-center gap-2 rounded-full bg-bone px-4 text-[0.8125rem] font-medium",
-            "text-obsidian shadow-pill transition-colors duration-400 ease-haptic hover:bg-white",
-          )}
-        >
-          Open the bridge
-          <ArrowRight className="h-3.5 w-3.5" />
-        </Link>
-      </nav>
-    </header>
+    <Link href="/" aria-label="Xebra home" className="flex min-h-11 items-center rounded-xl">
+      <XebraWordmark />
+    </Link>
   );
 }
 
-/** The pages again, as a plain row of links, for the footer and for small screens. */
-export function NavLinks({ className }: { className?: string }) {
+/** The pages as a row, from 860px up; the current one is underlined in the accent. */
+export function NavLinks({
+  current,
+  className,
+}: { current?: string | undefined; className?: string }) {
   return (
-    <ul className={cn("flex flex-wrap items-center gap-x-5 gap-y-2", className)}>
+    <ul className={cn("hidden list-none gap-4 min-[860px]:flex", className)}>
       {SITE_NAV.map((item) => (
         <li key={item.href}>
           <Link
             href={item.href}
-            className="text-xs font-medium text-bone/45 transition-colors duration-400 ease-haptic hover:text-bone"
+            aria-current={current === item.href ? "page" : undefined}
+            className={cn(
+              "inline-flex min-h-10 items-center whitespace-nowrap text-[0.8125rem] font-medium transition-colors duration-400 ease-haptic",
+              current === item.href
+                ? "border-b-2 border-accent text-ink"
+                : "text-ink2 hover:text-ink",
+            )}
           >
             {item.label}
           </Link>
         </li>
       ))}
-      <li>
-        <Link
-          href="/claim"
-          className="text-xs font-medium text-bone/45 transition-colors duration-400 ease-haptic hover:text-bone"
-        >
-          Claim a transfer
-        </Link>
-      </li>
     </ul>
+  );
+}
+
+/**
+ * The header on the written pages: the same floating pill as the bridge's, without the wallet
+ * (nothing here signs anything). A theme flip on wide screens, the theme in the menu on phones,
+ * and a solid Send back to the bridge.
+ */
+export function ContentHeader({ current }: { current?: string }) {
+  return (
+    <header className={NAV_HEADER}>
+      <nav aria-label="Site" className={NAV_PILL}>
+        <div className="mr-auto min-[860px]:mr-0">
+          <NavBrand />
+        </div>
+        <NavLinks current={current} className="ml-3 mr-auto" />
+        <ThemeFlip className={cn(NAV_SM, "hidden min-[860px]:inline-flex")} />
+        <SiteMenu
+          items={[{ href: "/", label: "Send" }, ...SITE_MENU]}
+          current={current}
+          themer
+          className="min-[860px]:hidden"
+        />
+        <Link
+          href="/#bridge"
+          className={cn(NAV_SM, "border-ink bg-ink text-page hover:bg-[var(--chrome-hover)]")}
+        >
+          Send
+        </Link>
+      </nav>
+    </header>
   );
 }

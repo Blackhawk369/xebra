@@ -28,9 +28,21 @@ export default {
           raised: "hsl(var(--obsidian-raised) / <alpha-value>)",
           sunken: "hsl(var(--obsidian-sunken) / <alpha-value>)",
         },
-        bone: "hsl(var(--bone) / <alpha-value>)",
+        // Light theme raises the alpha (--bone-boost): a dark ink at a given alpha on a light page
+        // reads weaker than the light ink at the same alpha on a dark one, and fails contrast.
+        bone: "hsl(var(--bone) / calc(<alpha-value> * var(--bone-boost, 1)))",
         signal: "hsl(var(--signal) / <alpha-value>)",
         alarm: "hsl(var(--alarm) / <alpha-value>)",
+        // Solid tokens for the send screen (2026-12-14 design): no alpha, so they never layer.
+        page: "var(--page)",
+        card: "var(--card)",
+        field: "var(--field)",
+        line: "var(--line)",
+        ink: "var(--text)",
+        ink2: "var(--text-2)",
+        accent: "var(--accent)",
+        err: "var(--error)",
+        ok: "var(--ok)",
       },
       fontFamily: {
         sans: ["var(--font-geist)", "ui-sans-serif", "system-ui", "sans-serif"],

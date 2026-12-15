@@ -59,6 +59,8 @@ export function Button({
   return (
     <button
       type="button"
+      // The send screen keeps its main action in reach on phones (see `[data-cta]` in globals.css).
+      data-cta={variant === "primary" && size === "lg" ? "" : undefined}
       className={cn(
         "group/btn relative inline-flex select-none items-center justify-center overflow-hidden",
         "rounded-full font-medium tracking-[-0.01em]",
