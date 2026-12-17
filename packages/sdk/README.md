@@ -51,6 +51,12 @@ try {
 }
 ```
 
+## Examples
+
+Runnable, read-only examples are in [`packages/sdk/examples`](https://github.com/xebra-org/xebra/tree/main/packages/sdk/examples): `routes.ts` prints every
+source and destination, `quote.ts` prices a transfer, and `track.ts` follows one by its burn
+transaction. None of them builds or signs a transfer.
+
 ## Rebalancing USDC inside NEAR Intents (market makers)
 
 NEAR Intents keeps one USDC balance per chain. When your Base USDC is full and your Avalanche USDC
