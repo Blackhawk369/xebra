@@ -404,6 +404,33 @@ export async function suiBurnBySender(sender, amount, before) {
 }
 
 /**
+ * Normalizes a tagged LayerZero send event into a transfers-record row carrying its `coin`.
+ * Returns `null` if the entry is missing required fields.
+ */
+export function parseLayerZeroSend(entry) {
+  if (!entry?.source || !entry?.to || !entry?.sourceTx || !entry?.coin) return null;
+  const amount = Number(entry.amount);
+  if (!Number.isFinite(amount) || amount <= 0) return null;
+  return {
+    id: `lz:${entry.source}:${entry.sourceTx}`,
+    coin: String(entry.coin),
+    source: entry.source,
+    to: entry.to,
+    domain: null,
+    proof: "layerzero",
+    sourceTx: entry.sourceTx,
+    sourceTxUrl: entry.sourceTxUrl ?? txUrl(entry.source, entry.sourceTx),
+    deliveryTx: entry.deliveryTx ?? null,
+    deliveryTxUrl: entry.deliveryTxUrl ?? (entry.deliveryTx ? txUrl(entry.to, entry.deliveryTx) : null),
+    at: new Date(entry.at).toISOString(),
+    sender: entry.sender ?? null,
+    amount,
+    xebraFee: entry.xebraFee ?? null,
+    circleFee: null,
+  };
+}
+
+/**
  * Transfers into Stellar whose mint one of Xebra's relayer accounts signed. `cursors` maps each
  * relayer to the paging token of the last operation read. A Sui source is joined to its burn; any
  * other source is shown by its Stellar mint.

@@ -4,7 +4,14 @@
  */
 
 /** How strongly a row's proof ties it to Xebra; when two rows are one transfer, the stronger stays. */
-export const STRENGTH = { contract: 5, "fee-in-burn": 4, relayed: 3, "fee-payment": 2, listed: 1 };
+export const STRENGTH = {
+  contract: 5,
+  "fee-in-burn": 4,
+  layerzero: 4,
+  relayed: 3,
+  "fee-payment": 2,
+  listed: 1,
+};
 
 /**
  * A transfer from an EVM chain into Stellar is found twice with no transaction in common: the mint
@@ -60,8 +67,12 @@ export function mergeRows(rows, domains) {
   for (const raw of rows) {
     const t = {
       ...raw,
+      coin: raw.coin ?? "USDC",
       at: new Date(raw.at).toISOString(),
-      to: raw.domain === null || raw.domain === undefined ? null : (domains[raw.domain] ?? null),
+      to:
+        raw.domain === null || raw.domain === undefined
+          ? (raw.to ?? null)
+          : (domains[raw.domain] ?? null),
     };
     const twinId = keysOf(t)
       .map((k) => byKey.get(k))
@@ -88,23 +99,34 @@ export function mergeRows(rows, domains) {
 
 const round = (n) => Math.round(n * 1e6) / 1e6;
 
-/** Transfers, USDC sent, Xebra's fees, chains touched and routes used, plus the same per source. */
+/** Transfers, USDC sent, Xebra's fees, chains touched, routes used, per source and per coin. */
 export function totalsOf(transfers) {
   const bySource = {};
+  const byCoin = {};
+  let usdcSent = 0;
   for (const t of transfers) {
+    const coin = t.coin ?? "USDC";
     bySource[t.source] ??= { transfers: 0, usdcSent: 0, xebraFees: 0 };
     bySource[t.source].transfers += 1;
-    bySource[t.source].usdcSent = round(bySource[t.source].usdcSent + (t.amount ?? 0));
+    if (coin === "USDC") {
+      bySource[t.source].usdcSent = round(bySource[t.source].usdcSent + (t.amount ?? 0));
+      usdcSent = round(usdcSent + (t.amount ?? 0));
+    }
     bySource[t.source].xebraFees = round(bySource[t.source].xebraFees + (t.xebraFee ?? 0));
+
+    byCoin[coin] ??= { transfers: 0, sent: 0 };
+    byCoin[coin].transfers += 1;
+    byCoin[coin].sent = round(byCoin[coin].sent + (t.amount ?? 0));
   }
   const chains = new Set(transfers.flatMap((t) => [t.source, t.to]).filter(Boolean));
   const routes = new Set(transfers.filter((t) => t.to).map((t) => `${t.source}>${t.to}`));
   return {
     transfers: transfers.length,
-    usdcSent: round(transfers.reduce((s, t) => s + (t.amount ?? 0), 0)),
+    usdcSent,
     xebraFees: round(transfers.reduce((s, t) => s + (t.xebraFee ?? 0), 0)),
     chains: chains.size,
     routes: routes.size,
     bySource,
+    byCoin,
   };
 }
