@@ -42,7 +42,8 @@ Errors carry a stable `code` and a sentence for a person:
 
 ```ts
 try {
-  await xebra.quote({ from: "stellar", to: "base", amount: "500" });
+  // A quote above the route's ceiling (`quote.maximum`) is refused, not priced:
+  await xebra.quote({ from: "stellar", to: "base", amount: "20000000" });
 } catch (err) {
   if (err instanceof XebraApiError && err.code === "amount_above_maximum") {
     console.log(`At most ${err.extra.maximum} USDC per transfer.`);
