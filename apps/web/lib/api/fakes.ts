@@ -58,6 +58,31 @@ export function deps(over: Partial<Deps> = {}): Deps {
   };
 }
 
+/**
+ * A build that sends Base into Stellar and Sui, and Stellar into Sui, with Xebra's EVM fee address
+ * set: the routes whose destinations are not EVM chains or Solana.
+ */
+export const depsIntoStellarAndSui = (over: Partial<Deps> = {}): Deps =>
+  deps({
+    evmRoutes: {
+      arcSendsTo: ["base"],
+      arcReceivesFrom: [],
+      evmToStellar: ["base"],
+      evmToSui: ["base"],
+    },
+    stellarToSui: true,
+    feeAddresses: { evm: RECIPIENT, solana: null, sui: null, aptos: null },
+    stellarRoutes: async () => ({
+      destinations: [stellarDestination("solana"), stellarDestination("base")],
+      domains: new Map([
+        [5, cfg()],
+        [6, cfg()],
+        [8, { ...cfg(), forward: false }],
+      ]),
+    }),
+    ...over,
+  });
+
 export const WRAPPER = "CCPVTWII2TW6VVSVA4JQ2KFHICGBG4QVAHPIGUPSIW3E4VNPUI4Y2WQR";
 
 /** An EVM fee wrapper at 0.05%, at least 0.10 USDC, 1 to 100 USDC, sending to Base (6). */

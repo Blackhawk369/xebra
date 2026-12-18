@@ -1,6 +1,18 @@
-import { stellarDestination } from "@xebra/sdk/core";
+import { Account, MuxedAccount } from "@stellar/stellar-sdk";
+import { parseDeepLink, stellarDestination } from "@xebra/sdk/core";
 import { describe, expect, it } from "vitest";
-import { EVM_TX, RECIPIENT, SOLANA_WALLET, STELLAR_TX, cfg, deps, health } from "../api/fakes";
+import {
+  EVM_TX,
+  RECIPIENT,
+  SOLANA_WALLET,
+  STELLAR_RECIPIENT,
+  STELLAR_TX,
+  SUI_SENDER,
+  cfg,
+  deps,
+  depsIntoStellarAndSui,
+  health,
+} from "../api/fakes";
 import { type Deps, buildTools } from "./tools";
 
 async function call(d: Deps, name: string, args: Record<string, unknown> = {}) {
@@ -295,5 +307,210 @@ describe("get_transfer_status", () => {
     );
     expect(res.isError).toBe(true);
     expect(text(res)).toContain("does not mean the transfer failed");
+  });
+});
+
+/**
+ * Stellar and Sui as destinations, which `/v1` already quotes: Base into Stellar and Sui (Xebra's
+ * relayer completes them, Circle charges nothing), and Stellar into Sui.
+ */
+/** A real muxed address: the account's own, with deposit id 1234. */
+const muxed = (g: string) => new MuxedAccount(new Account(g, "0"), "1234").accountId();
+const intoStellarAndSui = () => depsIntoStellarAndSui();
+const SUI_ADDRESS_OK = `0x${"ab".repeat(32)}`;
+
+describe("list_routes into Stellar and Sui", () => {
+  it("offers Stellar and Sui from Base, and Sui from Stellar, as the service does", async () => {
+    const res = await call(intoStellarAndSui(), "list_routes");
+    const routes = (
+      res.structuredContent as { routes: Array<{ from: string; to: Array<{ id: string }> }> }
+    ).routes;
+    expect(routes.find((r) => r.from === "base")?.to.map((d) => d.id)).toEqual(["stellar", "sui"]);
+    expect(routes.find((r) => r.from === "stellar")?.to.map((d) => d.id)).toEqual([
+      "solana",
+      "base",
+      "sui",
+    ]);
+    expect(text(res)).toContain("From Base (base) to: Stellar (stellar), Sui (sui)");
+  });
+});
+
+describe("quote_transfer into Stellar and Sui", () => {
+  it.each(["stellar", "sui"])(
+    "prices Base to %s from the quote's own figures, Standard only",
+    async (to) => {
+      const res = await call(intoStellarAndSui(), "quote_transfer", {
+        from: "base",
+        to,
+        amount: "20",
+      });
+      expect(res.isError).toBeUndefined();
+      // 20 USDC: Xebra's flat fee is 0.01 plus 0.01%, 0.012; Circle charges nothing here.
+      expect(res.structuredContent).toMatchObject({
+        from: "base",
+        to,
+        sent: "20.00",
+        options: [{ speed: "standard", fee: "0.012", received: "19.988" }],
+      });
+      expect(text(res)).toContain(
+        `Sending 20.00 USDC from Base to ${to === "sui" ? "Sui" : "Stellar"}:`,
+      );
+      expect(text(res)).toContain("standard: fee 0.012 USDC, recipient receives about 19.988 USDC");
+      expect(text(res)).toContain("Xebra's relayer finishes the transfer");
+      expect(text(res)).toContain("xebra.exchange/claim");
+    },
+  );
+
+  it("prices Stellar to Sui with the contract's figures", async () => {
+    const res = await call(intoStellarAndSui(), "quote_transfer", {
+      from: "stellar",
+      to: "sui",
+      amount: "20",
+    });
+    expect(res.isError).toBeUndefined();
+    expect(res.structuredContent).toMatchObject({
+      from: "stellar",
+      to: "sui",
+      sent: "20.00",
+      fee: "0.30",
+      xebraFee: "0.30",
+      recipientReceives: "19.70",
+      speed: "standard",
+    });
+    expect(text(res)).toContain("from Stellar to Sui");
+  });
+
+  it("says the minimum, which leaves a 1 USDC burn after Xebra's fee, when the amount is too small to relay", async () => {
+    const res = await call(intoStellarAndSui(), "quote_transfer", {
+      from: "base",
+      to: "stellar",
+      amount: "0.5",
+    });
+    expect(text(res)).toContain("Send at least 1.010101 USDC from Base to Stellar.");
+    expect((res.structuredContent as { options: unknown[] }).options).toEqual([]);
+  });
+
+  it("takes the new ids in any case", async () => {
+    const res = await call(intoStellarAndSui(), "quote_transfer", {
+      from: "Base",
+      to: " STELLAR ",
+      amount: "20",
+    });
+    expect(res.isError).toBeUndefined();
+  });
+
+  it("refuses them while the build does not offer the route, in the service's words", async () => {
+    for (const to of ["stellar", "sui"]) {
+      const res = await call(deps(), "quote_transfer", { from: "base", to, amount: "20" });
+      expect(res.isError).toBe(true);
+      expect(text(res)).toContain("Call list_routes for what is live.");
+    }
+  });
+
+  it("refuses Stellar to Stellar, which no route offers", async () => {
+    const res = await call(intoStellarAndSui(), "quote_transfer", {
+      from: "stellar",
+      to: "stellar",
+      amount: "5",
+    });
+    expect(res.isError).toBe(true);
+    expect(text(res)).toContain("does not send from Stellar to Stellar");
+  });
+
+  it("still refuses a chain id it does not know", async () => {
+    const res = await call(intoStellarAndSui(), "quote_transfer", {
+      from: "base",
+      to: "bitcoin",
+      amount: "20",
+    });
+    expect(res.isError).toBe(true);
+    expect(text(res)).toContain("chain ids from list_routes");
+  });
+});
+
+describe("create_transfer_link into Stellar and Sui", () => {
+  const link = (args: Record<string, unknown>) =>
+    call(intoStellarAndSui(), "create_transfer_link", { amount: "20", ...args });
+
+  it.each([
+    [
+      "from Base to a Stellar account (G...)",
+      { from: "base", to: "stellar", recipient: STELLAR_RECIPIENT },
+    ],
+    [
+      "from Base to an exchange deposit address (M...)",
+      { from: "base", to: "stellar", recipient: muxed(STELLAR_RECIPIENT) },
+    ],
+    ["from Base to a Sui address", { from: "base", to: "sui", recipient: SUI_ADDRESS_OK }],
+    ["from Base to a SuiNS name", { from: "base", to: "sui", recipient: "alice.sui" }],
+    ["from Base to a SuiNS name written @alice", { from: "base", to: "sui", recipient: "@alice" }],
+    ["from Stellar to a Sui address", { from: "stellar", to: "sui", recipient: SUI_ADDRESS_OK }],
+    ["with no recipient", { from: "base", to: "stellar" }],
+  ] as Array<[string, { from: string; to: string; recipient?: string }]>)(
+    "builds a link %s that the page reads back whole",
+    async (_name, args) => {
+      const res = await link(args);
+      expect(res.isError).toBeUndefined();
+      const url = new URL((res.structuredContent as { url: string }).url);
+      expect(url.origin).toBe("https://xebra.exchange");
+      expect(url.hash).toBe("#bridge");
+      // What the bridge page does with the link: nothing the tool wrote is dropped.
+      expect(parseDeepLink(url.search)).toEqual({
+        from: args.from,
+        to: args.to,
+        amount: "20.00",
+        ...(args.recipient ? { recipient: args.recipient } : {}),
+      });
+    },
+  );
+
+  it.each([
+    ["a Stellar address that is misspelt", "stellar", `${STELLAR_RECIPIENT.slice(0, -1)}A`, "base"],
+    ["an EVM address for Stellar", "stellar", RECIPIENT, "base"],
+    ["a Soroban contract (C...) for Stellar", "stellar", `C${STELLAR_RECIPIENT.slice(1)}`, "base"],
+    ["a Sui address one character short", "sui", SUI_ADDRESS_OK.slice(0, -1), "base"],
+    ["a Sui address with a non-hex character", "sui", `0x${"zz".repeat(32)}`, "base"],
+    ["the all-zero Sui address", "sui", `0x${"0".repeat(64)}`, "base"],
+    ["a Stellar address for Sui", "sui", STELLAR_RECIPIENT, "base"],
+    ["a Sui address for Stellar", "stellar", SUI_SENDER, "base"],
+    ["text that is not a SuiNS name", "sui", "not a name", "base"],
+    ["an EVM address on a Stellar to Sui link", "sui", RECIPIENT, "stellar"],
+  ])("refuses %s", async (_name, to, recipient, from) => {
+    const res = await link({ from, to, recipient });
+    expect(res.isError).toBe(true);
+    expect(text(res)).toContain(`That is not a valid ${to === "sui" ? "Sui" : "Stellar"} address`);
+    expect(res.structuredContent).toBeUndefined();
+  });
+
+  it("names the form a Stellar recipient must take", async () => {
+    const res = await link({ from: "base", to: "stellar", recipient: RECIPIENT });
+    expect(text(res)).toContain("starting with G, or an exchange deposit address starting with M");
+  });
+
+  it("tells the person the page looks a SuiNS name up, and a plain address needs no such note", async () => {
+    const named = await link({ from: "base", to: "sui", recipient: "alice.sui" });
+    expect(text(named)).toContain("The page looks the SuiNS name up");
+    const plain = await link({ from: "base", to: "sui", recipient: SUI_ADDRESS_OK });
+    expect(text(plain)).not.toContain("SuiNS");
+  });
+
+  it("never lets a recipient smuggle extra parameters into a Stellar or Sui link", async () => {
+    for (const [to, recipient] of [
+      ["stellar", `${STELLAR_RECIPIENT}&to=solana`],
+      ["sui", `${SUI_ADDRESS_OK}&to=solana`],
+      ["sui", "alice.sui&to=solana"],
+    ] as const) {
+      expect((await link({ from: "base", to, recipient })).isError).toBe(true);
+    }
+  });
+
+  it("refuses a link for a route the build does not offer", async () => {
+    const res = await call(deps(), "create_transfer_link", {
+      from: "base",
+      to: "stellar",
+      amount: "20",
+      recipient: STELLAR_RECIPIENT,
+    });
+    expect(res.isError).toBe(true);
   });
 });
