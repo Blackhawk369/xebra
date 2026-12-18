@@ -23,6 +23,7 @@ import { env, isCctpRailConfigured } from "../../lib/env";
 import { recallHyperliquidTransfer } from "../../lib/hyperliquid/client";
 import { nextPollDelay } from "../../lib/poll-backoff";
 import type { Ends, RouteMap } from "../../lib/route-map";
+import { useSourceBalances } from "../../lib/source-balances";
 import { SiteFooter } from "../site/site-footer";
 import { TopBar } from "../site/top-bar";
 import { GlassCard } from "../ui/glass-card";
@@ -512,9 +513,17 @@ export function HomeClient({ children }: { children?: React.ReactNode }) {
     if (next && next !== from) setFrom(next as SourceId);
   }, [connections, sources, busy, from]);
 
+  const sourceBalances = useSourceBalances(sources, connections, busy);
+
   const sourcePicker = (
     <div className="mb-6">
-      <SendTiles map={routeMap} ends={ends} onChange={onEnds} disabled={busy} />
+      <SendTiles
+        map={routeMap}
+        ends={ends}
+        onChange={onEnds}
+        {...(sourceBalances ? { balances: sourceBalances } : {})}
+        disabled={busy}
+      />
     </div>
   );
 
