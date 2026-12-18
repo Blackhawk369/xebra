@@ -27,7 +27,6 @@ import { SiteFooter } from "../site/site-footer";
 import { TopBar } from "../site/top-bar";
 import { GlassCard } from "../ui/glass-card";
 import { Notice } from "../ui/notice";
-import { Reveal } from "../ui/reveal";
 import { useWallets } from "../wallet/wallet-provider";
 import {
   AptosBridgeForm,
@@ -541,12 +540,12 @@ export function HomeClient({ children }: { children?: React.ReactNode }) {
         </header>
 
         {from === "stellar" && !isCctpRailConfigured && (
-          <Reveal delay={80} className="mt-10">
+          <div className="mt-10">
             <Notice tone="alarm" title="Bridging is not available yet">
               The bridge contract is not configured for this deployment, so no transfer can be
               started. Nothing has been sent.
             </Notice>
-          </Reveal>
+          </div>
         )}
 
         <div className="mt-[14px]">

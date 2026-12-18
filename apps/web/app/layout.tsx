@@ -134,14 +134,6 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </a>
         <Providers>{children}</Providers>
         <JsonLd data={[organizationLd(), websiteLd()]} />
-        {/* Entry animations start hidden in the server-rendered markup so the page does not
-            flash on load (see components/ui/reveal.tsx). Without JavaScript nothing would
-            ever reveal them, so without JavaScript they are simply never hidden. */}
-        <noscript>
-          <style>
-            {"[data-reveal]{opacity:1!important;transform:none!important;filter:none!important}"}
-          </style>
-        </noscript>
       </body>
     </html>
   );
