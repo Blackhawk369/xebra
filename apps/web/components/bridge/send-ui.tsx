@@ -9,9 +9,19 @@
  * before") is left out, never filled with an example.
  */
 
-import { type ReactNode, createContext, useCallback, useContext, useId, useState } from "react";
+import {
+  type ReactNode,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+} from "react";
 import { friendlyAddressError, receiverRefusal } from "../../lib/address-family";
 import { formatShortDate } from "../../lib/format-locale";
+import { canReadClipboard, readPastedAddress } from "../../lib/paste-address";
 import { addressGroups, shortFigure, splitFigure } from "../../lib/send-format";
 import { memoOf } from "../../lib/stellar-memo";
 import { useFlash } from "../../lib/use-flash";
@@ -229,7 +239,30 @@ export function AddressField({
   children?: ReactNode | undefined;
 }) {
   const [editing, setEditing] = useState(false);
+  // Known only in the browser, so the first render matches the server's and the button comes after.
+  const [canPaste, setCanPaste] = useState(false);
+  const [pasteNote, setPasteNote] = useState<string | null>(null);
+  useEffect(() => setCanPaste(canReadClipboard(navigator)), []);
+  const area = useRef<HTMLTextAreaElement>(null);
+  // Whatever changes the field (typing, a saved name, Paste) makes an old refusal stale and may
+  // wrap the address onto another line, which typing alone would not have made the field grow for.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `value` is the trigger, not an input
+  useEffect(() => {
+    setPasteNote(null);
+    const t = area.current;
+    if (t) {
+      t.style.height = "auto";
+      t.style.height = `${t.scrollHeight}px`;
+    }
+  }, [value]);
   const read = value.trim() !== "" && !editing;
+  /** Typed, picked from the saved names, or pasted: it all lands here, so the same checks run. */
+  const change = (text: string) => onChange(text.replace(/\s+/g, ""));
+  const paste = async () => {
+    const pasted = await readPastedAddress(navigator);
+    if (pasted.ok) change(pasted.text);
+    else setPasteNote(pasted.message);
+  };
   const mismatch = useMismatch(value, receiver);
   const saved = useSavedReceiver(receiver?.to ?? "", value);
   useEchoReceiver(receiver?.to, value);
@@ -257,6 +290,7 @@ export function AddressField({
       <div className={`well addr${bad ? " bad" : ""}`}>
         <div className={`stack${read ? " read" : ""}`}>
           <textarea
+            ref={area}
             id={id}
             rows={1}
             autoComplete="off"
@@ -269,7 +303,7 @@ export function AddressField({
             aria-describedby={error ? errId : describedBy}
             onFocus={() => setEditing(true)}
             onBlur={() => setEditing(false)}
-            onChange={(e) => onChange(e.target.value.replace(/\s+/g, ""))}
+            onChange={(e) => change(e.target.value)}
             onInput={(e) => {
               const t = e.currentTarget;
               t.style.height = "auto";
@@ -280,7 +314,22 @@ export function AddressField({
             <Grouped value={value.trim()} />
           </p>
         </div>
+        {canPaste && (
+          <button
+            type="button"
+            className="sm paste"
+            disabled={disabled}
+            onClick={() => void paste()}
+          >
+            Paste
+          </button>
+        )}
       </div>
+      {pasteNote && (
+        <p className="err" id={`${id}-paste`} role="alert">
+          {pasteNote}
+        </p>
+      )}
       {error && (
         <p className="err" id={errId} role="alert">
           {error}

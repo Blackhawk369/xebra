@@ -197,6 +197,17 @@
 .xs .addr textarea::placeholder {
   color: var(--soft);
 }
+/* Paste, beside the field (where the browser lets a page read the clipboard) */
+.xs .well .paste {
+  flex: none;
+  height: 36px;
+  padding: 0 14px;
+  color: var(--text-2);
+}
+.xs .well .paste:disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
 .xs .stack .grp {
   display: none;
   align-self: start;
