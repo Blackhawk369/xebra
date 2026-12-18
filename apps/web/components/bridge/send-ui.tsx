@@ -700,6 +700,28 @@ const Glyph = () => (
   </svg>
 );
 
+/**
+ * What Share sends, said before it is sent: a short message and a link to the transfer. The link
+ * is a page that shows the amount and the receiver's address, so it is not for every group chat.
+ */
+const SHARE_SENDS = "a short message and a link that shows the amount and the receiver's address";
+export const SHARE_NOTE = `Share sends ${SHARE_SENDS}.`;
+/** The button's name while it says "Share": it starts with the word on it. */
+export const SHARE_NAME = `Share: sends ${SHARE_SENDS}`;
+
+/**
+ * The Share button's words and its accessible name. Idle, the name carries what Share sends; once
+ * it has copied or failed, the name is just the words on the button, so that is what is announced.
+ */
+export function shareButton(state: "copied" | "failed" | null): {
+  text: string;
+  name: string | undefined;
+} {
+  if (state === "copied") return { text: "Copied", name: undefined };
+  if (state === "failed") return { text: "Could not share", name: undefined };
+  return { text: "Share", name: SHARE_NAME };
+}
+
 /** Done: the boarding pass. */
 export function DonePass({
   title = "It arrived",
@@ -827,8 +849,13 @@ export function DonePass({
                 </button>
               ))}
             {share && (
-              <button type="button" className="second" onClick={doShare}>
-                {shared === "copied" ? "Copied" : shared === "failed" ? "Could not share" : "Share"}
+              <button
+                type="button"
+                className="second"
+                onClick={doShare}
+                aria-label={shareButton(shared).name}
+              >
+                {shareButton(shared).text}
               </button>
             )}
           </div>
@@ -840,6 +867,7 @@ export function DonePass({
               }
             />
           )}
+          {share && <p className="foot">{SHARE_NOTE}</p>}
           {/* The sender's own pass only: a public receipt (`actions`) is not theirs to save from. */}
           {!actions && address && to && <SaveReceiver to={to} address={address} />}
           {details && details.length > 0 && (
