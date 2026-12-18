@@ -9,9 +9,10 @@ import { cn } from "../ui/cn";
  * (Arc: rounded-square, as its icon is drawn) tile so different backgrounds read as a row of
  * badges instead of stray rectangles.
  *
- * Files are 96px PNGs in /public/chains, sized for a 24px slot at 2x. Sources: Arc from
- * arc.network's own site icon; Unichain, Codex, World Chain and Ink from DefiLlama's chain icons;
- * every other chain (Aptos included) from the Trust Wallet assets repository.
+ * Files are 96px WebPs (with PNG copies kept beside them for OG image generation) in
+ * /public/chains, sized for a 24px slot at 2x. Sources: Arc from arc.network's own site icon;
+ * Unichain, Codex, World Chain and Ink from DefiLlama's chain icons; every other chain (Aptos
+ * included) from the Trust Wallet assets repository.
  */
 export type Chain =
   | "stellar"
@@ -47,36 +48,36 @@ export type Chain =
   | "ink";
 
 const SRC: Record<Chain, string> = {
-  stellar: "/chains/stellar.png",
-  sui: "/chains/sui.png",
-  aptos: "/chains/aptos.png",
-  solana: "/chains/solana.png",
-  arc: "/chains/arc.png",
-  avalanche: "/chains/avalanche.png",
-  optimism: "/chains/optimism.png",
-  arbitrum: "/chains/arbitrum.png",
-  base: "/chains/base.png",
-  polygon: "/chains/polygon.png",
-  unichain: "/chains/unichain.png",
-  codex: "/chains/codex.png",
-  sonic: "/chains/sonic.png",
-  worldchain: "/chains/worldchain.png",
-  monad: "/chains/monad.png",
-  sei: "/chains/sei.png",
-  xdc: "/chains/xdc.png",
-  hyperevm: "/chains/hyperevm.png",
-  hyperliquid: "/chains/hyperevm.png",
-  ethereum: "/chains/ethereum.png",
-  linea: "/chains/linea.png",
-  plume: "/chains/plume.png",
-  edge: "/chains/edge.png",
-  cronos: "/chains/cronos.png",
-  plasma: "/chains/plasma.png",
-  xlayer: "/chains/xlayer.png",
-  injective: "/chains/injective.png",
-  morph: "/chains/morph.png",
-  pharos: "/chains/pharos.png",
-  ink: "/chains/ink.png",
+  stellar: "/chains/stellar.webp",
+  sui: "/chains/sui.webp",
+  aptos: "/chains/aptos.webp",
+  solana: "/chains/solana.webp",
+  arc: "/chains/arc.webp",
+  avalanche: "/chains/avalanche.webp",
+  optimism: "/chains/optimism.webp",
+  arbitrum: "/chains/arbitrum.webp",
+  base: "/chains/base.webp",
+  polygon: "/chains/polygon.webp",
+  unichain: "/chains/unichain.webp",
+  codex: "/chains/codex.webp",
+  sonic: "/chains/sonic.webp",
+  worldchain: "/chains/worldchain.webp",
+  monad: "/chains/monad.webp",
+  sei: "/chains/sei.webp",
+  xdc: "/chains/xdc.webp",
+  hyperevm: "/chains/hyperevm.webp",
+  hyperliquid: "/chains/hyperevm.webp",
+  ethereum: "/chains/ethereum.webp",
+  linea: "/chains/linea.webp",
+  plume: "/chains/plume.webp",
+  edge: "/chains/edge.webp",
+  cronos: "/chains/cronos.webp",
+  plasma: "/chains/plasma.webp",
+  xlayer: "/chains/xlayer.webp",
+  injective: "/chains/injective.webp",
+  morph: "/chains/morph.webp",
+  pharos: "/chains/pharos.webp",
+  ink: "/chains/ink.webp",
 };
 
 export function ChainGlyph({ chain, className }: { chain: Chain; className?: string }) {
