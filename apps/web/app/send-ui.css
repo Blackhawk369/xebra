@@ -88,6 +88,8 @@
 }
 .xs .well:focus-within {
   border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .xs .well.bad,
 .xs .well.bad:focus-within {
@@ -97,6 +99,7 @@
   flex: 1;
   min-width: 0;
   height: 56px;
+  /* Focus ring is drawn on the outer .well:focus-within container. */
   outline: none;
   background: none;
   border: 0;
@@ -1239,8 +1242,12 @@ main:has(.xs-screen) .xs-recent {
   font-weight: 600;
   background: none;
   border: 0;
-  outline: none;
+  border-radius: 6px;
   color: var(--text);
+}
+.xs .rcv-main input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .xs .rcv-main input::placeholder {
   font-weight: 500;
