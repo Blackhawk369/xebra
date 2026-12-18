@@ -92,6 +92,32 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+  web-build:
+    name: build apps/web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # Workspace packages must be built before Next.js compiles apps/web.
+      - run: pnpm build --filter='./packages/*'
+
+      # .env.production.example holds public mainnet constants only (no secrets).
+      - name: Build apps/web
+        run: |
+          cp .env.production.example .env.production
+          pnpm --filter @xebra/web build
+
   soroban:
     name: soroban contracts
     runs-on: ubuntu-latest
