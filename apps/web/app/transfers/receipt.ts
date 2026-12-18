@@ -1,5 +1,6 @@
 import type { DeliveryState } from "@xebra/cctp-client";
 import { EVM_CHAINS, isEvmChainId } from "@xebra/sdk/core";
+import { formatUsdcDisplay, formatUtcDate } from "../../lib/format-locale";
 import type { RecordResult, RecordedTransfer, TransfersRecord } from "../../lib/transfers-record";
 
 /**
@@ -23,7 +24,7 @@ export function findTransfer(record: TransfersRecord, tx: string): RecordedTrans
 }
 
 const usdc = (n: number, digits: number) =>
-  `${n.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: 6 })} USDC`;
+  `${formatUsdcDisplay(n, { minDecimals: digits, maxDecimals: 6 })} USDC`;
 
 /** What the pass prints. `null` means the record does not have it, so the pass leaves it out. */
 export function receiptFigures(t: RecordedTransfer): {
@@ -36,12 +37,7 @@ export function receiptFigures(t: RecordedTransfer): {
   return {
     sent: t.amount === null ? null : usdc(t.amount, 2),
     fees: fees === null ? null : usdc(fees, 2),
-    date: new Date(t.at).toLocaleDateString("en-GB", {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-      timeZone: "UTC",
-    }),
+    date: formatUtcDate(t.at),
   };
 }
 

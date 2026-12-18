@@ -11,6 +11,7 @@
 
 import { type ReactNode, createContext, useCallback, useContext, useId, useState } from "react";
 import { friendlyAddressError, receiverRefusal } from "../../lib/address-family";
+import { formatShortDate } from "../../lib/format-locale";
 import { addressGroups, shortFigure, splitFigure } from "../../lib/send-format";
 import { memoOf } from "../../lib/stellar-memo";
 import { CHAIN_NAMES, type Chain, ChainGlyph } from "./chain-glyph";
@@ -793,5 +794,4 @@ export function DonePass({
   );
 }
 
-export const today = (): string =>
-  new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+export const today = (locale?: string): string => formatShortDate(new Date(), locale);
