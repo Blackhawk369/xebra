@@ -20,6 +20,11 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   distDir: process.env.NEXT_DIST_DIR ?? ".next",
+  // Dev-only routes (`page.dev.tsx`) are registered only during `next dev` and omitted from production builds.
+  pageExtensions:
+    process.env.NODE_ENV === "development"
+      ? ["dev.tsx", "tsx", "ts", "jsx", "js"]
+      : ["tsx", "ts", "jsx", "js"],
   // The link-preview images are drawn on first request and read these files at run time.
   outputFileTracingIncludes: {
     "/og/[...path]": ["./assets/og/*.ttf", "./public/chains/*.png", "./public/icon.svg"],
