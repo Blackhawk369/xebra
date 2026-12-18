@@ -17,6 +17,7 @@ import { memoOf } from "../../lib/stellar-memo";
 import { useFlash } from "../../lib/use-flash";
 import { Announce } from "../ui/announce";
 import { CHAIN_NAMES, type Chain, ChainGlyph } from "./chain-glyph";
+import { CHECK_STEP } from "./progress-words";
 import {
   AutoTo,
   NewAddressNote,
@@ -588,7 +589,7 @@ function CopyAddress({ value }: { value: string }) {
 export function MovingScreen({
   title = "On the way",
   lede,
-  steps = ["You approve", "It leaves", "Circle confirms", "They get it"],
+  steps = ["You approve", "It leaves", CHECK_STEP, "They get it"],
   done,
   nowLine,
   stuck,

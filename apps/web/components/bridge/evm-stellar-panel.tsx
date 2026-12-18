@@ -20,6 +20,7 @@ import {
 import { claimOnStellar } from "../../lib/sui-stellar/claim-client";
 import { Notice } from "../ui/notice";
 import { useWallets } from "../wallet/wallet-provider";
+import { CHECK_PENDING, CHECK_STEP, STUCK_LEAD } from "./progress-words";
 import { CopyButton } from "./receipt";
 import { SuiNameStatus } from "./recipient-panels";
 import {
@@ -332,19 +333,13 @@ export function EvmStellarPanel({
   if (sent && to) {
     return (
       <MovingScreen
-        lede={`Circle confirms it once ${source.name} has finalised the burn (${source.standardEta}). Circle does not deliver to ${to.name}, so they claim it there, for ${to.claimCost}.`}
-        steps={[
-          "You approve",
-          `Leaves ${source.name}`,
-          "Circle confirms",
-          `They claim it on ${to.name}`,
-        ]}
+        lede={`It is checked once ${source.name} has finalised the burn (${source.standardEta}). Circle does not deliver to ${to.name}, so they claim it there, for ${to.claimCost}.`}
+        steps={["You approve", `Leaves ${source.name}`, CHECK_STEP, `They claim it on ${to.name}`]}
         done={1}
-        nowLine={step ?? "Waiting for Circle to confirm"}
+        nowLine={step ?? CHECK_PENDING}
         stuck={
           <>
-            Your USDC is not lost. Once Circle confirms it, anyone can finish it on the{" "}
-            <a href={claimHref(sent.tx)}>claim page</a>.
+            {STUCK_LEAD} <a href={claimHref(sent.tx)}>claim page</a>.
           </>
         }
       >
@@ -391,7 +386,7 @@ export function EvmStellarPanel({
     return (
       <MovingScreen
         lede={`${eta(source, destName)} Nothing for you to do.`}
-        steps={["You approve", `Leaves ${source.name}`, "Circle confirms", "They get it"]}
+        steps={["You approve", `Leaves ${source.name}`, CHECK_STEP, "They get it"]}
         done={delivery.kind === "completing" ? 3 : 1}
         nowLine={
           step ??
@@ -399,12 +394,11 @@ export function EvmStellarPanel({
             ? `Xebra is finishing it on ${destName}`
             : delivery.kind === "stuck"
               ? "The mint needs a hand"
-              : "Waiting for Circle to confirm")
+              : CHECK_PENDING)
         }
         stuck={
           <>
-            Your USDC is not lost. Once Circle confirms it, anyone can finish it on the{" "}
-            <a href={claimHref(sent.tx)}>claim page</a>.
+            {STUCK_LEAD} <a href={claimHref(sent.tx)}>claim page</a>.
           </>
         }
       >

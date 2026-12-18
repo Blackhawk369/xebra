@@ -10,6 +10,7 @@ import {
 import type React from "react";
 import { useEffect, useRef, useState } from "react";
 import { CHAIN_NAMES } from "../../components/bridge/chain-glyph";
+import { CHECK_DONE, CHECK_PENDING, CHECK_STEP } from "../../components/bridge/progress-words";
 import {
   AddressField,
   AmountField,
@@ -604,8 +605,8 @@ export function SuiTransfer({
         tone: "info",
         title: "Ready to send",
         text: relayerEnabled
-          ? "Circle confirms it, then Xebra finishes it on Stellar."
-          : "Circle confirms it, then you finish it on Stellar.",
+          ? "It is checked, then Xebra finishes it on Stellar."
+          : "It is checked, then you finish it on Stellar.",
       }}
       payLabel={burnLabel}
       onPay={send}
@@ -871,20 +872,20 @@ export function Progress({
         : delivery.kind === "completing"
           ? "Xebra is finishing it on Stellar"
           : attested
-            ? "Circle confirmed it. Finishing it on Stellar"
-            : "Waiting for Circle to confirm";
+            ? `${CHECK_DONE}. Finishing it on Stellar`
+            : CHECK_PENDING;
 
   return (
     <MovingScreen
       lede={
         relayerEnabled
-          ? "Circle confirms it, then Xebra finishes it on Stellar. Nothing for you to do."
-          : "Circle confirms it, then you finish it from any Stellar wallet."
+          ? "It is checked, then Xebra finishes it on Stellar. Nothing for you to do."
+          : "It is checked, then you finish it from any Stellar wallet."
       }
-      steps={["You approve", `Leaves ${sourceName}`, "Circle confirms", "They get it"]}
+      steps={["You approve", `Leaves ${sourceName}`, CHECK_STEP, "They get it"]}
       done={attested ? 3 : 2}
       nowLine={nowLine}
-      stuck="Your USDC is not lost. Circle's confirmation is public, so the last step can still be done from any Stellar wallet, here on this page."
+      stuck="Your USDC is not lost. Circle's check is public, so the last step can still be done from any Stellar wallet, here on this page."
     >
       {notices}
 
