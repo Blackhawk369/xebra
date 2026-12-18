@@ -35,6 +35,14 @@ serving from. Vercel runs `build:vercel` instead, which writes `.next`. Both run
 
 ## Run
 
+From the repository root (one command; opens at **http://localhost:3000**):
+
+```bash
+pnpm install && cp .env.production.example .env.production && pnpm --filter "./packages/*" build && pnpm --filter @xebra/web dev
+```
+
+Or from `apps/web` once dependencies and workspace packages are built:
+
 ```bash
 cp ../../.env.production.example ../../.env.production   # once; public mainnet constants
 pnpm dev

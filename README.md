@@ -40,6 +40,18 @@ the same transaction, or the whole transaction reverts and the user keeps every 
 wrapper does hold it, within one transaction, because Circle's EVM messenger burns from the caller;
 see [`SECURITY.md`](./SECURITY.md).)
 
+## How to run
+
+Requires Node.js >= 22 and pnpm 9. Copy and run from the repository root:
+
+```bash
+pnpm install && cp .env.production.example .env.production && pnpm --filter "./packages/*" build && pnpm --filter @xebra/web dev
+```
+
+Opens at **http://localhost:3000**.
+
+> **Mainnet warning:** `pnpm dev` points the UI at real money on mainnet. Browsing is safe — quotes are read-only and nothing moves until a signature — but a signed transaction spends real USDC.
+
 ## Into NEAR Intents
 
 Xebra can carry the USDC leg of a NEAR Intents swap from chains that 1Click does not quote, such as
@@ -218,14 +230,13 @@ imports since the bridge screen was rebuilt around amount and destination alone.
 
 ## Getting started
 
+For the fastest start, run the one-command setup in [How to run](#how-to-run) (opens at `http://localhost:3000`):
+
 ```bash
-pnpm install
-cp .env.production.example .env.production   # public mainnet constants; never a secret
-pnpm --filter @xebra/web dev
+pnpm install && cp .env.production.example .env.production && pnpm --filter "./packages/*" build && pnpm --filter @xebra/web dev
 ```
 
-`pnpm dev` points the UI at real money. Browsing is safe — quotes are Soroban simulations and
-nothing moves until a signature — but a signed transaction spends real USDC.
+`.env.production.example` holds public mainnet constants only (never secrets). `pnpm dev` points the UI at real money: browsing is safe — quotes are Soroban simulations and nothing moves until a signature — but a signed transaction spends real USDC.
 
 Without Convex the app still runs, and counts its calls to Circle's Iris API per instance. To use
 the shared counter, give it a Convex deployment of your own. Convex bundles `@xebra/cctp-client`
