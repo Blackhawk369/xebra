@@ -16,6 +16,12 @@
 - [ ] `pnpm check:env`
 - [ ] Added or updated a test for the specific behavior this PR changes
 
+## Translations (if applicable)
+
+<!-- Skip if this PR does not add or change translated copy. See docs/i18n/glossary.md. -->
+
+- [ ] Translation reviewed by a native speaker (name or handle)
+
 ## Related issue
 
 <!-- Link it, or explain why there isn't one. -->
