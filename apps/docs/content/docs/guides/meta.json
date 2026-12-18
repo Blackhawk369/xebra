@@ -9,6 +9,7 @@
     "withdraw-from-hyperliquid",
     "sui-to-stellar",
     "send-into-sui",
+    "send-to-an-exchange-on-stellar",
     "track-a-transfer",
     "my-transfer-is-stuck",
     "claim-a-stuck-transfer",

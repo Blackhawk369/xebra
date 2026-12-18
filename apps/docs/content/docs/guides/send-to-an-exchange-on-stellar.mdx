@@ -1,0 +1,168 @@
+---
+title: Send to an exchange on Stellar
+description: How to send USDC into an exchange's Stellar deposit address, what to do with a memo, and why a text memo is refused.
+---
+
+An exchange tells you where to send a deposit in one of three ways, and Xebra handles each one
+differently:
+
+| The exchange gives you | What to do |
+|---|---|
+| An address starting with `M` | Paste it as the recipient, as it is. |
+| A `G...` address and a **numeric** memo | Add the memo. It becomes the `M...` address for that account. |
+| A `G...` address and a **text** memo | Xebra cannot carry it. See [A text memo](#a-text-memo). |
+
+Sending without the memo or the `M...` address can lose the deposit. The USDC reaches the exchange's
+Stellar account, but the exchange has no way to tell whose it is.
+
+## Why a memo becomes an `M...` address
+
+Every route into Stellar ends with a call to Circle's `CctpForwarder` contract. A contract call cannot
+carry a transaction memo, so a memo typed next to a `G...` address would be dropped on the way.
+
+What does reach the exchange is a muxed address. An `M...` address is the exchange's `G...` account
+plus a 64-bit number, written as one address that starts with `M`. Circle's forwarder pays it, and
+Stellar's USDC contract keeps the number when it transfers (`to_muxed_id` in the transfer event,
+`destination_muxed_id` on Horizon). That number is what an exchange reads to credit a deposit that
+came from a contract.
+
+So for Xebra a numeric memo and an `M...` address are the same thing. Where the exchange hands you
+either, use whichever it gave you.
+
+## What you need
+
+- USDC on a chain Xebra can send to Stellar from. Which chains can changes as routes open: read it
+  from [`GET /v1/routes`](/docs/api/routes/list-routes), not from a list in your code.
+- The exchange's deposit address for **USDC on Stellar**. Check that the exchange takes USDC on
+  Stellar at all, and that it credits deposits that carry an `M...` address or a memo ID. An exchange
+  that does not read the number will receive the USDC and not know it is yours.
+- At least 1 USDC burned: into Stellar the smallest amount is about 1.0102 USDC once Xebra's fee is
+  taken. The quote's `minimum` is the figure to use. See [Fees](/docs/concepts/fees).
+
+You do not need XLM or a Stellar wallet for the usual case: Xebra's relayer finishes the mint and
+pays for it. If it cannot, the transfer can be claimed; see [Forwarding](/docs/concepts/forwarding).
+
+## In the web app
+
+Under the recipient field, choose **Add a memo (needed for exchanges)**.
+
+1. Paste the exchange's `G...` address.
+2. Type the memo it gave you. A number turns the recipient field into the `M...` address that
+   carries it. Text is refused, with the reason under the field, and the form will not go on until
+   the memo is fixed or cleared.
+3. If the exchange gave you an `M...` address, paste that instead and leave the memo empty. Typing a
+   memo next to an `M...` address is refused, because that address already carries one.
+
+The review step shows a **Memo** line with the number the address carries, whether you typed it or
+pasted an `M...` address. Compare it with what the exchange shows before you sign.
+
+Changing the address clears the memo. A memo belongs to one address.
+
+## Through the API
+
+The API has no memo field. The recipient is the `M...` address, and it goes in `recipient` like any
+other:
+
+```ts twoslash
+import { createXebraClient } from "@xebra/sdk";
+
+const xebra = createXebraClient();
+declare const exchangeDepositAddress: string; // "M..." as the exchange shows it
+
+const { quote, steps } = await xebra.createTransfer({
+  from: "sui",
+  to: "stellar",
+  amount: "25",
+  sender: "0xSuiSender...",
+  recipient: exchangeDepositAddress,
+});
+console.log(`${quote.recipientGets} USDC will reach the exchange`);
+```
+
+Signing, tracking and finishing work as for any transfer into Stellar. See
+[Sui to Stellar](/docs/guides/sui-to-stellar), or the guide for the chain you send from.
+
+If you only have the exchange's `G...` address and a numeric memo, build the `M...` address yourself
+with `@stellar/stellar-sdk`:
+
+```ts
+import { Account, MuxedAccount } from "@stellar/stellar-sdk";
+
+// The exchange's account, and the memo it gave you, as text.
+const account = "GEXCHANGE...";
+const memo = "1234567890";
+
+const muxed = new MuxedAccount(new Account(account, "0"), memo).accountId();
+// "M...": 69 characters, the account and the memo in one address
+```
+
+A memo is a whole number from 0 to 18446744073709551615 (the largest 64-bit number). Anything else
+is not a memo ID. Leading zeros do not survive: the memo `007` is the number 7, and the address
+carries 7.
+
+Read an `M...` address back before you send it: `isMuxedStellarAddress` and `stellarAccountOf` in
+[`@xebra/sdk/core`](/docs/sdk/core#addresses) tell you that it is one and which `G...` account it
+belongs to, and `MuxedAccount.fromAddress(address, "0").id()` gives the number. Show both to the
+person, so a wrong memo is seen before anything is burned.
+
+## What Xebra checks
+
+Before anything is signed, the API reads the address and refuses with
+[`invalid_recipient`](/docs/errors/invalid_recipient) when:
+
+- it is not a `G...` account or an `M...` address. A `C...` contract is refused on routes into
+  Stellar;
+- the `M...` address has a broken checksum, is cut short, or is in lower case;
+- the `G...` account behind it does not exist, or has no USDC trustline. The trustline that counts is
+  the `G...` account's, and the error's `detail` names that account, since it is not the text you
+  pasted. If it says this, ask the exchange whether it takes USDC on Stellar.
+
+Nothing was signed when these come back, so nothing moved.
+
+## A text memo
+
+Some exchanges ask for a text memo, such as a word or a code. Xebra refuses these and says why. It
+does not accept the memo and drop it: that would send the USDC to the exchange with nothing to tell it
+whose it is.
+
+The web app says:
+
+> This exchange needs a text memo. Xebra can't add text memos yet, so use an exchange deposit address
+> that starts with M, or send to your own wallet first.
+
+Two ways forward:
+
+- **Ask the exchange whether it has an `M...` deposit address** for USDC on Stellar. If it does,
+  that is a plain recipient.
+- **Send to your own Stellar wallet first**, then send from that wallet to the exchange with the memo
+  in the transaction, as a Stellar wallet does. This is two transfers, and the second is outside
+  Xebra.
+
+Anything that is not a whole number, a hash memo included, is refused the same way. A number too
+large to be a memo ID is refused with its own message; check it against what the exchange shows.
+
+## Send a small amount first
+
+Do this for the first deposit to any exchange address, whichever way you carry the memo:
+
+1. Send a small amount, close to the quote's `minimum`.
+2. Wait until [tracking](/docs/guides/track-a-transfer) says `delivered`, then until the exchange
+   shows the deposit as credited to you.
+3. Only then send the rest.
+
+`delivered` means the USDC reached the Stellar account named in the burn. It does not mean the exchange
+credited you. If the deposit is delivered but not credited, the exchange is the one that can find it:
+give it the `deliveryTx` from the status and the `M...` address you sent to. A wrong or missing memo
+is fixed by the exchange, not by Xebra, and the burn cannot be undone.
+
+The fixed part of the fee is the same for a small amount as for a large one, so the test costs a
+little more in proportion. It is cheaper than a lost deposit.
+
+## Errors you may see
+
+- [`invalid_recipient`](/docs/errors/invalid_recipient): the address is not a `G...` or `M...`
+  address, or the account behind it cannot receive USDC yet.
+- [`amount_below_minimum`](/docs/errors/amount_below_minimum): the amount is below what the route
+  accepts. The problem's `minimum` field says what is.
+- [`route_unavailable`](/docs/errors/route_unavailable): the route into Stellar from that chain is
+  not live right now.
