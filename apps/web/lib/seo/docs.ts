@@ -35,7 +35,7 @@ const xebraFeeRule = `${FEES.bps / 100}% of the amount, at least ${FEES.minFeeUs
 /** A section linking the hub pages that exist, or nothing. */
 function hubSection(hubs: Hub[]): string {
   if (!hubs.length) return "";
-  return `## Stellar and Sui guides\n\n${hubs.map((h) => `- [${h.label}](${h.path})`).join("\n")}\n\n`;
+  return `## Guides by chain\n\n${hubs.map((h) => `- [${h.label}](${h.path})`).join("\n")}\n\n`;
 }
 
 function overview(routes: RouteInfo[], arcViaWrapper: boolean): Doc {

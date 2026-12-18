@@ -54,6 +54,8 @@ export function SiteFooter({
       links: [
         { href: "/usdc-from-stellar", label: "USDC from Stellar" },
         { href: "/usdc-from-sui", label: "USDC from Sui" },
+        { href: "/usdc-from-solana", label: "USDC from Solana" },
+        { href: "/usdc-from-aptos", label: "USDC from Aptos" },
         { href: "/near-intents", label: "NEAR Intents" },
       ],
     },
