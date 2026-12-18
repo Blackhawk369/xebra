@@ -14,6 +14,8 @@ import { friendlyAddressError, receiverRefusal } from "../../lib/address-family"
 import { formatShortDate } from "../../lib/format-locale";
 import { addressGroups, shortFigure, splitFigure } from "../../lib/send-format";
 import { memoOf } from "../../lib/stellar-memo";
+import { useFlash } from "../../lib/use-flash";
+import { Announce } from "../ui/announce";
 import { CHAIN_NAMES, type Chain, ChainGlyph } from "./chain-glyph";
 import {
   AutoTo,
@@ -554,24 +556,28 @@ export function ReviewScreen({
 }
 
 function CopyAddress({ value }: { value: string }) {
-  const [said, setSaid] = useState<string | null>(null);
+  // Back to "Copy" after a moment, with the timer dropped if the screen goes first.
+  const [said, say] = useFlash<string>();
   return (
-    <button
-      type="button"
-      className="sm"
-      aria-label={said ?? "Copy address"}
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(value);
-          setSaid("Copied");
-        } catch {
-          setSaid("Could not copy");
-        }
-        setTimeout(() => setSaid(null), 2000);
-      }}
-    >
-      {said ?? "Copy"}
-    </button>
+    <>
+      <button
+        type="button"
+        className="sm"
+        aria-label={said ?? "Copy address"}
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(value);
+            say("Copied");
+          } catch {
+            say("Could not copy");
+          }
+        }}
+      >
+        {said ?? "Copy"}
+      </button>
+      {/* A changed label is not spoken; this is. */}
+      <Announce message={said} />
+    </>
   );
 }
 
@@ -682,7 +688,8 @@ export function DonePass({
   share?: { text: string; url?: string | undefined } | undefined;
   details?: ReactNode[] | undefined;
 }) {
-  const [shared, setShared] = useState<"" | "copied" | "failed">("");
+  // What Share did when it fell back to the clipboard, for a couple of seconds.
+  const [shared, flashShared] = useFlash<"copied" | "failed">();
   // A name saved for this receiver on this device: the pass speaks of them by it.
   const who = useSavedReceiver(to, address).name;
   const heading = who && title === "It arrived" ? `${who} got it` : title;
@@ -696,11 +703,11 @@ export function DonePass({
         return;
       }
       await navigator.clipboard.writeText(share.url ? `${share.text} ${share.url}` : share.text);
-      setShared("copied");
+      flashShared("copied");
     } catch (e) {
       // Closing the share sheet is not a failure.
       if (e instanceof DOMException && e.name === "AbortError") return;
-      setShared("failed");
+      flashShared("failed");
     }
   };
   return (
@@ -775,6 +782,14 @@ export function DonePass({
               </button>
             )}
           </div>
+          {/* A changed label is not spoken; this is. Said as the button reads. */}
+          {share && (
+            <Announce
+              message={
+                shared === "copied" ? "Copied" : shared === "failed" ? "Could not share" : null
+              }
+            />
+          )}
           {/* The sender's own pass only: a public receipt (`actions`) is not theirs to save from. */}
           {!actions && address && to && <SaveReceiver to={to} address={address} />}
           {details && details.length > 0 && (
