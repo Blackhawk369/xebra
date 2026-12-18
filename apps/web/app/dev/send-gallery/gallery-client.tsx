@@ -222,7 +222,7 @@ export function SendGalleryClient() {
             title="On the way (example)"
             lede="Example progress screen — about 30 seconds (example)."
             done={2}
-            nowLine="Example status: waiting for Circle to confirm (example)"
+            nowLine="Example status: waiting for the check to finish (example)"
             stuck="Example recovery note: once Circle signs it, anyone can finish it on /claim."
           >
             <Notice tone="info" title="Example transaction">
