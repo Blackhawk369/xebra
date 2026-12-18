@@ -1,5 +1,5 @@
 import { MuxedAccount, StrKey } from "@stellar/stellar-sdk";
-import { isMuxedStellarAddress, stellarAccountOf } from "@xebra/sdk/core";
+import { checkStellarRecipient, isMuxedStellarAddress, stellarAccountOf } from "@xebra/sdk/core";
 
 /**
  * A recipient for a transfer into Stellar, from any chain: a G... account, or a muxed M... address
@@ -10,11 +10,11 @@ import { isMuxedStellarAddress, stellarAccountOf } from "@xebra/sdk/core";
  * burn, and a mint the forwarder cannot pay leaves the USDC waiting.
  *
  * One wording for every surface (the API, the Sui, Solana and Aptos builds, the forms), so a
- * person sees the same sentence wherever they paste the address.
+ * person sees the same sentence wherever they paste the address. The check and the sentence live in
+ * `@xebra/sdk/core` (`checkStellarRecipient`), so integrators get the same answer as the app.
  */
 
-export const STELLAR_RECIPIENT_FORMAT =
-  "The recipient must be a Stellar account address starting with G, or an exchange deposit address starting with M.";
+export { STELLAR_RECIPIENT_FORMAT } from "@xebra/sdk/core";
 
 export interface StellarRecipient {
   /** What goes into the hook: the address as given. */
@@ -29,6 +29,7 @@ export interface StellarRecipient {
 /** The recipient, read, or null when it is neither a G... account nor an M... address. */
 export function readStellarRecipient(raw: string): StellarRecipient | null {
   const address = raw.trim();
+  if (!checkStellarRecipient(address).ok) return null;
   if (StrKey.isValidEd25519PublicKey(address)) {
     return { address, account: address, muxed: false, id: null };
   }

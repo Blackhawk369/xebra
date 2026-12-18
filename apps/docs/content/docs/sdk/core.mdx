@@ -99,8 +99,13 @@ Both return `{ ok, bytes?, error? }`. They never throw. An empty input gives `{ 
 It cannot tell that an address is a contract that refuses tokens, or that USDC's blocklist holds
 it. Either makes the mint fail after the burn; [recovery](/docs/concepts/recovery) covers that case.
 
-`checkSolanaAddress` also refuses an EVM address padded to 32 bytes. For a Stellar recipient (Sui
-to Stellar), `isStellarRecipient` accepts a `G...` account or a `C...` contract.
+`checkSolanaAddress` also refuses an EVM address padded to 32 bytes.
+
+For a transfer into Stellar, `checkStellarRecipient` accepts a `G...` account or a muxed `M...`
+exchange deposit address, and refuses a `C...` contract, which has no trustline to check before the
+burn. Its `error` is `STELLAR_RECIPIENT_FORMAT`, the sentence xebra.exchange shows. It does not ask
+the network whether the account exists or holds a USDC trustline. The lower-level
+`isStellarRecipient` also accepts a `C...` contract.
 
 ## Fees
 
