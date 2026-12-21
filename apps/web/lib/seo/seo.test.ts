@@ -202,6 +202,41 @@ describe("the written pages", () => {
     expect(page?.markdown).toContain("USDC trustline");
   });
 
+  describe("say how a stuck transfer is finished (#358)", () => {
+    const routes = offeredRoutes(new Map(LIVE).set(EVM_CHAINS.base.cctpDomainId, cfg(2_500_000n)), {
+      ...PRODUCTION,
+      evmRoutes: { ...PRODUCTION.evmRoutes, evmToStellar: ["base"] },
+    });
+    const page = (slug: string) => {
+      const markdown =
+        buildDocs(routes, false).find((d) => d.path === `/bridge/${slug}`)?.markdown ?? "";
+      // Read the section and the table row on their own: "trustline" is already in the "You receive" row.
+      return {
+        section: markdown.split("## If it does not arrive\n\n")[1]?.split("\n## ")[0] ?? "",
+        stuck: markdown.match(/^\| If it gets stuck \| (.*) \|$/m)?.[1] ?? "",
+      };
+    };
+
+    it("into Stellar: the receiver adds USDC, /claim finishes it for an XLM fee, Xebra usually first", () => {
+      const { section, stuck } = page("base-to-stellar");
+      expect(stuck).toContain("adds USDC to their Stellar account");
+      expect(section).toContain("USDC trustline");
+      expect(section).toContain("open [claim](/claim)");
+      expect(section).toContain("any Stellar wallet");
+      expect(section).toContain("network fee in XLM");
+      expect(section).toContain("Xebra's relayer usually finishes it");
+      expect(section).not.toContain("paying Stellar's gas");
+    });
+
+    it("out of Stellar: keeps today's text", () => {
+      const { section, stuck } = page("stellar-to-base");
+      expect(stuck).toBe("Claim it yourself at [claim](/claim)");
+      expect(section).toBe(
+        "The transfer is not lost. Once Circle has attested the burn, anyone can mint it on Base: open [claim](/claim), paste the transaction hash, and submit the mint from your own wallet, paying Base's gas.\n",
+      );
+    });
+  });
+
   it("give every EVM chain a page to Stellar and to Sui, within search limits", () => {
     const all = offeredRoutes(LIVE, {
       ...PRODUCTION,

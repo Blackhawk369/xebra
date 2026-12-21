@@ -361,6 +361,17 @@ function routeDoc(r: RouteInfo, all: RouteInfo[]): Doc {
   const viaXebra = stellarSui || r.via === "stellar-wrapper" || r.via === "evm-wrapper";
   const relayed = !stellarSui && (r.via === "stellar-relayer" || r.via === "sui-relayer");
   const claimed = r.via === "claimed";
+  // Every route into Stellar is relayed. When one waits, it is usually because the receiving account
+  // cannot hold USDC yet, which /claim checks before anyone signs.
+  const intoStellar = r.to === "stellar";
+  const stuckRow = intoStellar
+    ? "The receiver adds USDC to their Stellar account, then anyone finishes it at [claim](/claim)"
+    : claimed
+      ? "It never arrives by itself: claim it at [claim](/claim) once Circle attests"
+      : "Claim it yourself at [claim](/claim)";
+  const notArrived = intoStellar
+    ? "The transfer is not lost. Xebra's relayer usually finishes it before anyone has to. If it waits, the most common reason is that the receiving Stellar account has not added USDC (a USDC trustline), so it cannot hold USDC yet. Once it has, anyone can finish it: open [claim](/claim), paste the transaction hash, and sign with any Stellar wallet. That wallet pays Stellar's small network fee in XLM and nothing else; the USDC still goes to the account the transfer named."
+    : `The transfer is not lost. Once Circle has attested the burn, anyone can mint it on ${to}: open [claim](/claim), paste the transaction hash, and submit the mint from your own wallet, paying ${to}'s gas.`;
   const title = `Bridge USDC from ${from} to ${to}`;
   const feeRow = viaXebra
     ? `${xebraFeeRule}, with Circle's delivery fee paid out of it`
@@ -423,7 +434,7 @@ Send USDC from ${from} to ${to} with Xebra. Circle burns it on ${from} and mints
 | Circle's delivery fee | ${circleRow} |
 | Amount | ${limits} |
 | Speed | ${relayed ? `Circle attests once ${from} has finalised the burn${eta}, then Xebra completes the mint` : `Usually a few minutes${evmSource?.fast ? "; Fast transfers are offered for a small extra fee" : ""}`} |
-| If it gets stuck | ${claimed ? "It never arrives by itself: claim it at [claim](/claim) once Circle attests" : "Claim it yourself at [claim](/claim)"} |
+| If it gets stuck | ${stuckRow} |
 
 ## How to send
 
@@ -435,7 +446,7 @@ Send USDC from ${from} to ${to} with Xebra. Circle burns it on ${from} and mints
 
 ## If it does not arrive
 
-The transfer is not lost. Once Circle has attested the burn, anyone can mint it on ${to}: open [claim](/claim), paste the transaction hash, and submit the mint from your own wallet, paying ${to}'s gas.
+${notArrived}
 
 ${hubSection(hubsFor(r))}${siblings.length ? `## Other routes from ${from}\n\n${siblings.map((o) => `- [${from} to ${ENDPOINT_NAMES[o.to]}](/bridge/${o.slug})`).join("\n")}\n` : ""}`,
   };
