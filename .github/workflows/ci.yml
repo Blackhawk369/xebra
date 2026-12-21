@@ -118,6 +118,47 @@ jobs:
           cp .env.production.example .env.production
           pnpm --filter @xebra/web build
 
+  web-smoke:
+    name: web smoke and a11y
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm build --filter='./packages/*'
+
+      # Supply the public mainnet wrapper v2 address from deployments/mainnet.json so the home
+      # page renders the live send screen rather than the unconfigured-deployment alarm notice.
+      - name: Build apps/web for smoke checks
+        run: |
+          cp .env.production.example .env.production
+          printf '\nNEXT_PUBLIC_STELLAR_CCTP_WRAPPER_CONTRACT_ID=CCPVTWII2TW6VVSVA4JQ2KFHICGBG4QVAHPIGUPSIW3E4VNPUI4Y2WQR\n' >> .env.production
+          pnpm --filter @xebra/web build
+      - name: Install Playwright Chromium
+        run: pnpm --filter @xebra/web exec playwright install --with-deps chromium
+      - name: Web home smoke and axe checks
+        run: pnpm --filter @xebra/web test:e2e
+      - name: Upload Web Playwright report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-playwright-report
+          path: |
+            apps/web/playwright-report/
+            apps/web/test-results/
+          retention-days: 14
+          if-no-files-found: ignore
+
   soroban:
     name: soroban contracts
     runs-on: ubuntu-latest

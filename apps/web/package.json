@@ -9,6 +9,7 @@
     "start": "NEXT_DIST_DIR=.next-build next start",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:e2e": "playwright test",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "clean": "rm -rf .next .next-build .turbo",
     "build:next": "node scripts/check-build-network.mjs && NEXT_DIST_DIR=.next-build next build",
@@ -42,6 +43,8 @@
     "viem": "^2.21.0"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.0",
+    "@playwright/test": "1.65.1",
     "@testing-library/react": "16.2.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
