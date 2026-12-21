@@ -1,0 +1,10 @@
+{
+  "name": "@xebra/stellar-arrival",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Stellar arrival contract: mints a CCTP transfer to itself, takes the fee signed in the hook, deposits it for the beneficiary through an adapter, and delivers plain USDC when the deposit cannot run",
+  "scripts": {
+    "build": "cargo build --workspace --release --target wasm32v1-none",
+    "test": "cargo test --workspace"
+  }
+}
