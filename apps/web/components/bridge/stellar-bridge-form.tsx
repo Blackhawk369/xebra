@@ -21,6 +21,7 @@ import {
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { takeCarriedAddress } from "../../lib/address-family";
+import { friendlyAmountError } from "../../lib/amount-error";
 import {
   type BridgeChainConfig,
   type BridgeQuote,
@@ -653,8 +654,8 @@ export function StellarBridgeForm({
     try {
       const parsed = parseUsdc(amountInput);
       return parsed <= 0n ? "Enter an amount greater than zero." : null;
-    } catch (err) {
-      return formatError(err);
+    } catch {
+      return friendlyAmountError(amountInput, 7);
     }
   }, [amountInput]);
 

@@ -29,6 +29,7 @@ import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { bytesToHex } from "viem";
 import { takeCarriedAddress } from "../../lib/address-family";
+import { friendlyAmountError } from "../../lib/amount-error";
 import { type DeliveryView, getDelivery, getRouteHealth } from "../../lib/circle-status";
 import { env } from "../../lib/env";
 import {
@@ -281,8 +282,8 @@ export function EvmBridgeForm({
     if (amountInput.trim() === "") return null;
     try {
       return parseUsdc6(amountInput) <= 0n ? "Enter an amount greater than zero." : null;
-    } catch (err) {
-      return formatError(err);
+    } catch {
+      return friendlyAmountError(amountInput, 6);
     }
   }, [amountInput]);
 
