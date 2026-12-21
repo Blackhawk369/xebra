@@ -211,8 +211,7 @@ docker-compose.yml  anvil, Stellar quickstart, solana-test-validator, Postgres, 
 ```
 
 Nothing in `apps/web` reaches the container stack: the `/intent/[hash]` status page and its tRPC
-client were removed because they called an `apps/api` that production never ran. `lib/open-intent.ts` and `lib/build-open-intent-params.ts` are escrow-rail leftovers no page
-imports since the bridge screen was rebuilt around amount and destination alone.
+client were removed because they called an `apps/api` that production never ran.
 
 ## Getting started
 

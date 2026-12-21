@@ -21,8 +21,6 @@ counter ([`convex/README.md`](./convex/README.md)). Wallets connect through one 
 (`components/wallet/`): Stellar Wallets Kit for Freighter, EIP-6963 for EVM wallets, the Wallet
 Standard for Solana. There is no wagmi.
 
-`lib/open-intent.ts` and `lib/build-open-intent-params.ts` are escrow-rail leftovers no page imports.
-
 ## Build
 
 ```bash

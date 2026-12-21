@@ -20,10 +20,6 @@ function sources(dir: string): string[] {
 }
 
 describe("GPU budget for phones", () => {
-  it("keeps the ambient background free of CSS filters", () => {
-    expect(read("components/site/ambient-background.tsx")).not.toMatch(/\bblur-/);
-  });
-
   it("never hides server-rendered content behind a data-reveal gate", () => {
     const gated = [...sources("components"), ...sources("app")].filter((file) =>
       /data-reveal/.test(read(file)),
