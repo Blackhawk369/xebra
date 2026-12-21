@@ -3,6 +3,7 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import type React from "react";
 import { env } from "../lib/env";
+import { DEFAULT_LOCALE, t } from "../lib/i18n";
 import { JsonLd, organizationLd, websiteLd } from "../lib/seo/json-ld";
 import {
   HOME_TITLE,
@@ -128,8 +129,13 @@ export const viewport: Viewport = {
 const THEME_SCRIPT = `try{var t=localStorage.getItem("xebra-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
+  const locale = DEFAULT_LOCALE;
   return (
-    <html lang="en" className={`${geist.variable} ${geistMono.variable}`} suppressHydrationWarning>
+    <html
+      lang={locale}
+      className={`${geist.variable} ${geistMono.variable}`}
+      suppressHydrationWarning
+    >
       <head>
         {/* biome-ignore lint/security/noDangerouslySetInnerHtml: a fixed string, no user input */}
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
@@ -140,7 +146,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           href="#content"
           className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-bone focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-obsidian"
         >
-          Skip to content
+          {t("layout.skipToContent", locale)}
         </a>
         <Providers>{children}</Providers>
         <JsonLd data={[organizationLd(), websiteLd()]} />
