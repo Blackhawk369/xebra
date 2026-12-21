@@ -1,3 +1,5 @@
+<!-- Open your PR against `dev`. Contributor PRs merge into `dev` before release to `main`. -->
+
 ## What and why
 
 <!-- What changed, and why — not just a restatement of the diff. -->
