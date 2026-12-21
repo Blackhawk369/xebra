@@ -26,11 +26,25 @@ export function findTransfer(record: TransfersRecord, tx: string): RecordedTrans
 const usdc = (n: number, digits: number) =>
   `${formatUsdcDisplay(n, { minDecimals: digits, maxDecimals: 6 })} USDC`;
 
+/**
+ * What the arrival contract did, in plain words, from the recorded event and never inferred. Shares
+ * are the vault's own, which have 7 decimals as Stellar USDC does.
+ */
+export function arrivalOutcomeLine(arrival: RecordedTransfer["arrival"]): string | null {
+  if (!arrival) return null;
+  if (arrival.outcome !== "deposited") return "Arrived as USDC";
+  const shares = Number(arrival.shares) / 1e7;
+  return shares > 0
+    ? `Added to their savings (${formatUsdcDisplay(shares, { minDecimals: 2, maxDecimals: 7 })} shares)`
+    : "Added to their savings";
+}
+
 /** What the pass prints. `null` means the record does not have it, so the pass leaves it out. */
 export function receiptFigures(t: RecordedTransfer): {
   sent: string | null;
   fees: string | null;
   date: string;
+  arrival: string | null;
 } {
   const known = [t.xebraFee, t.circleFee].filter((f): f is number => f !== null);
   const fees = known.length ? Math.round(known.reduce((a, b) => a + b, 0) * 1e6) / 1e6 : null;
@@ -38,6 +52,7 @@ export function receiptFigures(t: RecordedTransfer): {
     sent: t.amount === null ? null : usdc(t.amount, 2),
     fees: fees === null ? null : usdc(fees, 2),
     date: formatUtcDate(t.at),
+    arrival: arrivalOutcomeLine(t.arrival),
   };
 }
 
