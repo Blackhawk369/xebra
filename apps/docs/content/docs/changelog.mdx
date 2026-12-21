@@ -5,12 +5,33 @@ description: What changed in the Xebra API and SDK, newest first.
 
 ## Unreleased
 
-**SDK**, `@xebra/sdk`:
+**API** (live):
+
+- Every EVM chain that can send now also reaches Stellar and Sui: 706 routes on 2026-12-15, listed by
+  `GET /v1/routes`. ([#330](https://github.com/xebra-org/xebra/pull/330), 2026-12-04)
+- `POST /v1/transfers` and `GET /v1/quote` accept a SuiNS name such as `alice.sui` for a Sui recipient,
+  and show the address it resolves to as `resolvedRecipient`.
+  ([#326](https://github.com/xebra-org/xebra/pull/326), `b20ee7c`)
+
+**MCP server** (on `main` at the next release):
+
+- Quotes and links transfers into Stellar and into Sui.
+  ([#541](https://github.com/xebra-org/xebra/pull/541), `100887a`)
+- Looks up the status of transfers sent from Sui, Solana and Aptos.
+  ([#531](https://github.com/xebra-org/xebra/pull/531))
+
+**SDK**, `@xebra/sdk` (in the next release; 0.5.1 does not have these):
 
 - `checkStellarRecipient(input)` in `@xebra/sdk/core` checks a recipient for a transfer into Stellar
   and returns an `AddressCheck` like `checkEvmAddress`, `checkSolanaAddress` and `checkSuiAddress`.
   It accepts a `G...` account or an `M...` exchange deposit address, refuses a `C...` contract, and
-  answers with `STELLAR_RECIPIENT_FORMAT`, the same sentence as xebra.exchange.
+  answers with `STELLAR_RECIPIENT_FORMAT`, the same sentence as xebra.exchange. (`df5ad60`)
+- Deep links open the bridge on Solana, and name Stellar or Sui as a destination where the route
+  exists. (`49569a2`, `94b3d9e`)
+- The rebalancer has `submitDeposit(depositAddress, txHash)`, which tells NEAR Intents which
+  transaction paid a deposit address. ([#575](https://github.com/xebra-org/xebra/pull/575))
+- Xebra's on-chain tag on a charged transfer also names the fee rule that priced it, as
+  `xebra:<rule id>`. ([#584](https://github.com/xebra-org/xebra/pull/584))
 
 ## 0.5.1 (2026-11-30)
 
