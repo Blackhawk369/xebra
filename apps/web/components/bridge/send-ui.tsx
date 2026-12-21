@@ -20,6 +20,7 @@ import {
   useState,
 } from "react";
 import { friendlyAddressError, receiverRefusal } from "../../lib/address-family";
+import { coinDisplay } from "../../lib/coins";
 import { formatShortDate } from "../../lib/format-locale";
 import { canReadClipboard, readPastedAddress } from "../../lib/paste-address";
 import { addressGroups, shortFigure, splitFigure } from "../../lib/send-format";
@@ -108,9 +109,15 @@ export function SendBody({ children }: { children: ReactNode }) {
   );
 }
 
+/** A coin's own logo from `lib/coins.ts`, or its initial when there is no logo for it. */
 export function CoinLogo({ coin = "USDC" }: { coin?: string | undefined }) {
-  if (coin !== "USDC") return null;
-  return <img className="lg" src="/tokens/usdc.svg" alt="" width={22} height={22} />;
+  const logo = coinDisplay(coin)?.logoPath;
+  if (logo) return <img className="lg" src={logo} alt="" width={22} height={22} />;
+  return (
+    <span className="lg lg-initial" aria-hidden="true">
+      {coin.trim().charAt(0).toUpperCase()}
+    </span>
+  );
 }
 
 export function ChainLogo({ chain }: { chain: string }) {

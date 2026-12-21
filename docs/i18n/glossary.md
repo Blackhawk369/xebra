@@ -66,7 +66,7 @@ Leave these strings verbatim in every language (exact spelling and capitalizatio
 - **Product, company, and protocol names:**
   `Xebra`, `Xebra Exchange`, `Circle`, `CCTP`, `Iris`, `NEAR Intents`, `1Click`, `Soroban`, `EVM`
 - **Coin and native fee token symbols** (from `apps/web/lib/coins.ts` and `packages/network-config/src/evm-chains.ts`):
-  - Stablecoins: `USDC`, `USDT0`, `PYUSD`, `USDe`
+  - Stablecoins: `USDC`, `USDT0`, `PYUSD`, `USDe`, `USDG`, `AUSD`
   - Native network fee tokens: `XLM`, `ETH`, `SOL`, `SUI`, `APT`, `AVAX`, `POL`, `MON`, `SEI`, `XDC`, `HYPE`, `CRO`, `XPL`, `OKB`, `INJ`, `PROS`, `S`, `PLUME`
 - **Chain / network names** (from `CHAIN_NAMES` in `apps/web/components/bridge/chain-glyph.tsx`):
   `Stellar`, `Sui`, `Aptos`, `Solana`, `Arc`, `Ethereum`, `Base`, `Arbitrum`, `OP Mainnet`,

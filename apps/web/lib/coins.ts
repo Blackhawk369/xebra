@@ -14,8 +14,11 @@ export interface CoinDisplay {
   issuer: string;
   /** Official issuer website. */
   issuerSite: string;
-  /** Public logo path under `apps/web/public/`. */
-  logoPath: string;
+  /**
+   * Public logo path under `apps/web/public/`, set only once the issuer's own file is in
+   * `public/tokens/`. Without one, `CoinLogo` draws the coin's initial, never another coin's logo.
+   */
+  logoPath?: string;
   /** One-line plain description of what the coin is. */
   summary: string;
 }
@@ -36,7 +39,6 @@ export const COINS: readonly CoinDisplay[] = [
     name: "USDT0",
     issuer: "Everdawn Labs / Tether",
     issuerSite: "https://usdt0.to",
-    logoPath: "/tokens/usdt0.svg",
     summary: "Omnichain deployment of Tether's USDt moving across chains via LayerZero OFT.",
   },
   {
@@ -54,8 +56,23 @@ export const COINS: readonly CoinDisplay[] = [
     name: "Ethena USDe",
     issuer: "Ethena Labs",
     issuerSite: "https://ethena.fi",
-    logoPath: "/tokens/usde.svg",
     summary: "Crypto-native synthetic dollar protocol token issued by Ethena.",
+  },
+  {
+    // Source: https://globaldollar.com
+    symbol: "USDG",
+    name: "Global Dollar",
+    issuer: "Paxos / Global Dollar Network",
+    issuerSite: "https://globaldollar.com",
+    summary: "Dollar-backed stablecoin issued by Paxos for the Global Dollar Network.",
+  },
+  {
+    // Source: https://www.agora.finance
+    symbol: "AUSD",
+    name: "AUSD",
+    issuer: "Agora",
+    issuerSite: "https://www.agora.finance",
+    summary: "Dollar-backed stablecoin issued by Agora.",
   },
 ] as const;
 

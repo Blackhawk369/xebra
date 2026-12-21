@@ -56,6 +56,15 @@
   object-fit: cover;
   box-shadow: 0 0 0 1px var(--line);
 }
+/* A coin with no logo of its own: its initial, never another coin's logo. */
+.xs .lg-initial {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--field);
+  color: var(--text-2);
+  font: 600 0.75rem var(--font-geist, system-ui), system-ui, sans-serif;
+}
 
 /* labels, fields */
 .xs .field {
