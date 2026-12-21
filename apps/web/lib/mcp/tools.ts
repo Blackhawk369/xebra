@@ -246,11 +246,12 @@ export function buildTools(deps: Deps): Tool[] {
         tx: {
           type: "string",
           description:
-            "Transaction hash of the transfer on the source chain: 64 hex characters for Stellar, 0x plus 64 hex for an EVM chain.",
+            "Transaction hash of the transfer on the source chain: 64 hex characters for Stellar, 0x plus 64 hex for EVM/Aptos, or a case-sensitive base58 digest/signature for Sui or Solana.",
         },
         from: {
           type: "string",
-          description: "Source chain id the transaction was sent on. Defaults to 'stellar'.",
+          description:
+            "Source chain id the transaction was sent on (e.g. 'stellar', 'base', 'solana', 'sui', 'aptos'). Defaults to 'stellar'.",
         },
       },
       required: ["tx"],
@@ -258,28 +259,55 @@ export function buildTools(deps: Deps): Tool[] {
     },
     annotations: READ_ONLY,
     async run(args) {
-      const from = args.from === undefined ? "stellar" : asSource(args.from);
-      if (!from) return toolError("from must be a chain id from list_routes.");
-      const tx = typeof args.tx === "string" ? args.tx.trim().toLowerCase() : "";
-      const kind = from === "stellar" ? /^[0-9a-f]{64}$/ : /^0x[0-9a-f]{64}$/;
-      if (!kind.test(tx)) {
+      const rawFrom = args.from === undefined ? "stellar" : args.from;
+      const statusSource =
+        rawFrom === "solana" || rawFrom === "sui" || rawFrom === "aptos"
+          ? rawFrom
+          : asSource(rawFrom);
+      if (!statusSource) return toolError("from must be a chain id from list_routes.");
+      const rawTx = typeof args.tx === "string" ? args.tx.trim() : "";
+      const isBase58 = statusSource === "sui" || statusSource === "solana";
+      const tx = isBase58 ? rawTx : rawTx.toLowerCase();
+      const valid =
+        statusSource === "stellar"
+          ? /^[0-9a-f]{64}$/.test(tx)
+          : statusSource === "sui"
+            ? /^[1-9A-HJ-NP-Za-km-z]{32,64}$/.test(tx)
+            : statusSource === "solana"
+              ? /^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(tx)
+              : statusSource === "aptos"
+                ? /^0x[0-9a-f]{64}$/.test(tx)
+                : /^0x[0-9a-f]{64}$/.test(tx);
+      if (!valid) {
         return toolError(
-          from === "stellar"
+          statusSource === "stellar"
             ? "tx must be 64 hex characters, without 0x."
-            : "tx must be 0x followed by 64 hex characters.",
+            : statusSource === "sui"
+              ? "tx must be a base58 Sui transaction digest."
+              : statusSource === "solana"
+                ? "tx must be a base58 Solana transaction signature."
+                : "tx must be 0x followed by 64 hex characters.",
         );
       }
       let status: Awaited<ReturnType<typeof service.transferStatus>>;
       try {
-        status = await service.transferStatus({ chain: from, tx });
+        status = await service.transferStatus({ chain: statusSource, tx });
       } catch (err) {
         if (err instanceof ApiError) return toolError(err.detail);
         throw err;
       }
       const { circleState: state, deliveryTx: forwardTxHash, reason, claimUrl } = status;
+      const fromName =
+        statusSource === "solana"
+          ? "Solana"
+          : statusSource === "sui"
+            ? "Sui"
+            : statusSource === "aptos"
+              ? "Aptos"
+              : SOURCE_NAME(statusSource);
       return toolOk(
-        `Transfer ${tx} from ${SOURCE_NAME(from)}: ${state}${forwardTxHash ? `, delivered in ${forwardTxHash}` : ""}.${claimUrl ? ` Delivery did not complete on its own; the recipient can claim it at ${claimUrl}.` : ""}`,
-        { from, tx, state, forwardTxHash, reason },
+        `Transfer ${tx} from ${fromName}: ${state}${forwardTxHash ? `, delivered in ${forwardTxHash}` : ""}.${claimUrl ? ` Delivery did not complete on its own; the recipient can claim it at ${claimUrl}.` : ""}`,
+        { from: statusSource, tx, state, forwardTxHash, reason },
       );
     },
   };
