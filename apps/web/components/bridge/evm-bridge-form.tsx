@@ -16,6 +16,7 @@ import {
   evmSendsToStellar,
   evmSendsToSui,
   explorerTxUrl,
+  feeRuleFor,
   flatFeeFor,
   formatUsdc6,
   parseUsdc6,
@@ -654,7 +655,12 @@ export function EvmBridgeForm({
         via: wrapperAddress ? { address: wrapperAddress, maxWrapperFee: priced.fee } : null,
         xebraFee:
           !wrapperAddress && priced.xebraFee > 0n && env.feeAddresses.evm
-            ? { address: env.feeAddresses.evm, amount: priced.xebraFee }
+            ? {
+                address: env.feeAddresses.evm,
+                amount: priced.xebraFee,
+                // The rule `flatFeeFor` priced it with, named in the fee's tag.
+                rule: feeRuleFor({ to: destination.cctpDomainId }).id,
+              }
             : null,
         onStep: (s) => setStep(EVM_STEP_LABEL[s](source.name)),
         // An approval can take minutes on a busy chain; the fee is asked for again after it.

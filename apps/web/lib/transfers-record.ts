@@ -22,6 +22,8 @@ export interface RecordedTransfer {
   proof: Proof;
   /** Whether the transaction carries Xebra's tag (memo on Solana, ERC-8021 code on EVM). */
   tagged?: boolean;
+  /** The fee-table rule that priced Xebra's fee, when the tag names it. */
+  feeRule?: string;
   sourceTx: string;
   sourceTxUrl: string;
   /** The mint on the destination chain, when the record has it. */
@@ -93,6 +95,7 @@ export function parseRecord(raw: unknown): TransfersRecord | null {
       to: str(t.to),
       proof,
       ...(typeof t.tagged === "boolean" ? { tagged: t.tagged } : {}),
+      ...(str(t.feeRule) ? { feeRule: str(t.feeRule) as string } : {}),
       sourceTx,
       sourceTxUrl,
       // A mint link is shown only when it is a real https link.
