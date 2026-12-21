@@ -16,7 +16,13 @@ import { ReceiptView } from "./receipt-view";
  * Anyone with the link can open it (the record is public), but it is kept out of search results.
  */
 
-export const revalidate = 600;
+export const revalidate = 1800;
+
+/** None at build time; each receipt is rendered on first request and kept (without this, every
+ * visit runs the function). */
+export function generateStaticParams() {
+  return [];
+}
 
 export const metadata: Metadata = {
   title: "Transfer receipt",

@@ -12,8 +12,9 @@ import {
 } from "../../lib/sui-stellar/config";
 import { SuiClient } from "./sui-client";
 
-// Read at request time: the switch, the cap and the relayer are Vercel env values, not build inputs.
-export const dynamic = "force-dynamic";
+// Built once: the switch, the cap and the relayer are Vercel env values, which only change with a
+// new deployment.
+export const dynamic = "force-static";
 
 export default function SuiPage() {
   if (!suiStellarEnabled()) notFound();

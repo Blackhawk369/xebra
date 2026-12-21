@@ -87,7 +87,12 @@ export function endpoints(service: EndpointService, guard: Guard) {
           return routesToWire(r.routes, r.stellarContractRead);
         },
         output: RoutesSchema,
-        cache: "public, s-maxage=30, stale-while-revalidate=30",
+        // Five minutes, so a client that polls is answered without running the function. A list
+        // made without the contract read is short, so it is kept only briefly.
+        cache: (r) =>
+          r.complete
+            ? "public, s-maxage=300, stale-while-revalidate=300"
+            : "public, s-maxage=30, stale-while-revalidate=30",
       }),
 
     quote: (req: Request) =>

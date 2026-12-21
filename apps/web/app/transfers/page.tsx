@@ -15,8 +15,8 @@ import { finishHref } from "./finish-link";
 import { receiptHref } from "./receipt";
 import { sourcesOff } from "./sources-off";
 
-// The record is rewritten through the day; read it again every ten minutes.
-export const revalidate = 600;
+// The record is rewritten through the day; read it again every half hour.
+export const revalidate = 1800;
 
 export const metadata = pageMetadata({
   title: "Transfers",

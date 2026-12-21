@@ -6,12 +6,12 @@ import { readRecordJson } from "../../../lib/server/transfers-store";
  * check it or build on it. Every row names a transaction on an explorer.
  */
 export const runtime = "nodejs";
-export const revalidate = 600;
+export const revalidate = 1800;
 
 export async function GET(): Promise<Response> {
   const record = await readRecordJson();
   if (!record) return NextResponse.json({ error: "the record is unavailable" }, { status: 503 });
   return NextResponse.json(record, {
-    headers: { "cache-control": "public, max-age=300, s-maxage=600" },
+    headers: { "cache-control": "public, max-age=300, s-maxage=1800" },
   });
 }

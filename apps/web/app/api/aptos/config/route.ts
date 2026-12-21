@@ -7,7 +7,8 @@ import { relayerSecret } from "../../../../lib/sui-stellar/config";
  * with Aptos off answers `{ enabled: false }` rather than a 404 in the console. Aptos is offered
  * only when it can send somewhere.
  */
-export const dynamic = "force-dynamic";
+// Built once: env values only change with a new deployment.
+export const dynamic = "force-static";
 
 export function GET(): Response {
   const destinations = aptosDestinations();
@@ -23,6 +24,5 @@ export function GET(): Response {
           relayer: relayerSecret() !== null,
         }
       : { enabled: false },
-    { headers: { "cache-control": "no-store" } },
   );
 }

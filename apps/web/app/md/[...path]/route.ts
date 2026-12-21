@@ -5,8 +5,8 @@ import { absoluteMarkdown } from "../../../lib/seo/markdown";
  * Each page's Markdown copy. Reached as `<page>.md` (`/fees.md`, `/index.md` for the home page)
  * through a rewrite in `next.config.ts`. Not indexed: the HTML page is the one to rank.
  */
-/** Daily: there is a copy of every route page, and each regeneration costs function CPU. */
-export const revalidate = 86400;
+/** Weekly: there is a copy of every route page, and each regeneration costs function CPU. */
+export const revalidate = 604800;
 export const dynamicParams = true;
 
 const segments = (path: string) => (path === "/" ? ["index"] : path.slice(1).split("/"));
