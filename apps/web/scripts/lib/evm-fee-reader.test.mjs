@@ -1,3 +1,4 @@
+import { isXebraTagged, withAttribution, xebraCodes } from "@xebra/sdk/core";
 import { encodeAbiParameters, toEventSelector } from "viem";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { evmFeeTransfers } from "./chain-readers.mjs";
@@ -86,6 +87,23 @@ describe("EVM fee payments", () => {
     fakeRpc({ latest: 10_000, fee: feeLog(9_050), burn: burnLog(9_040), input: "0xcef6d209" });
     const { found } = await evmFeeTransfers(chain, [FEE], 9_000n, isTagged, { pause: 0 });
     expect(found[0]).toMatchObject({ sourceTx: "0xburn", amount: 2499.74, tagged: false });
+  });
+
+  it("records the fee rule its tag names, at the end of the call or wrapped inside it (#297)", async () => {
+    const fee = withAttribution("0xa9059cbb", xebraCodes("rebalance-capped"));
+    for (const input of [fee, `0x34fcd5be${fee.slice(2)}${"00".repeat(20)}`]) {
+      fakeRpc({ latest: 10_000, fee: feeLog(9_050), burn: burnLog(9_040), input });
+      const { found } = await evmFeeTransfers(chain, [FEE], 9_000n, isXebraTagged, { pause: 0 });
+      expect(found[0]).toMatchObject({ tagged: true, feeRule: "rebalance-capped" });
+    }
+  });
+
+  it("records no rule for a tag from before #297", async () => {
+    const input = withAttribution("0xa9059cbb", xebraCodes());
+    fakeRpc({ latest: 10_000, fee: feeLog(9_050), burn: burnLog(9_040), input });
+    const { found } = await evmFeeTransfers(chain, [FEE], 9_000n, isXebraTagged, { pause: 0 });
+    expect(found[0]?.tagged).toBe(true);
+    expect(found[0]).not.toHaveProperty("feeRule");
   });
 
   it("does not join an untagged payment that is not the fee for the burn", async () => {

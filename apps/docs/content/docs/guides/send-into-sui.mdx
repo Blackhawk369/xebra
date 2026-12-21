@@ -1,0 +1,104 @@
+---
+title: Send into Sui
+description: How a transfer into Sui is finished, what the receiver pays if they finish it, and how to track it.
+---
+
+A transfer into Sui ends differently from most routes. Circle's Forwarding Service does not deliver
+to Sui, so after Circle attests the burn, someone has to submit the mint on Sui. Either Xebra's
+relayer does it and pays the gas, or the receiver (or anyone) does it from a Sui wallet. The USDC
+always goes to the Sui address the burn names, whoever submits the mint.
+
+Which chains can send into Sui changes as routes open. Read it from
+[`GET /v1/routes`](/docs/api/routes/list-routes), never from a list in your own code. Routes into Sui
+are Standard speed only.
+
+## What you need
+
+- The sender's address on the source chain, with enough USDC and the chain's gas token.
+- The recipient's Sui address: `0x` and 64 hex characters. From an EVM chain you can also give a
+  SuiNS name such as `alice.sui`; the build answer then has `resolvedRecipient` with the name and the
+  address it pointed to, so you can show the person where the USDC goes. A name that does not resolve
+  is refused with [`invalid_recipient`](/docs/errors/invalid_recipient) before anything is signed.
+- Nothing on Sui for the usual case. Only if Xebra's relayer does not finish the transfer does
+  someone need a Sui wallet holding a little SUI for gas.
+
+Check a Sui address before you build with `checkSuiAddress` from
+[`@xebra/sdk/core`](/docs/sdk/core#addresses). It refuses an EVM address and Sui's system addresses,
+which are never a person's wallet.
+
+## How it is finished
+
+1. **The burn.** The sender signs the burn on the source chain, as for any route: see
+   [Send from Stellar](/docs/guides/send-from-stellar) or [Send from an EVM chain](/docs/guides/send-from-evm).
+   From an EVM chain the burn goes straight to Circle's messenger, naming the Sui address as recipient
+   and no destination caller, so anyone may submit the mint. Xebra's fee, when there is one, leaves the
+   wallet in its own `fee` step after the burn.
+2. **Circle attests it.** This takes as long as a Standard transfer from that chain.
+3. **The mint on Sui.** Once the burn is attested, [tracking it](#track-it) hands it to Xebra's Sui
+   relayer, which submits Circle's mint and pays the gas. The relayer pays for burns made through
+   Xebra: from Stellar, burns made through Xebra's contract; from an EVM chain, burns from the chains
+   it is set up for, of at least 1 USDC. It may also be switched off. When it does not finish a
+   transfer, the status says so and the receiver finishes it instead.
+
+You do not need to call the relayer yourself. Polling the transfer's status is what asks it.
+
+## If the receiver finishes it
+
+When the relayer is off or refuses a transfer, its status is `needs_claim`, with the relayer's
+`reason` when it gave one, and a `claimUrl`. Three ways to finish it, all paying the same recipient:
+
+- **The claim page.** Send the receiver to `claimUrl`. They connect any Sui wallet and approve one
+  transaction. It needs no code.
+- **The API.** [`createClaim`](/docs/sdk/client#createclaimr) with the burn's `chain` and `tx` and a Sui
+  `payer` returns one `claim` step with `tx.kind: "sui"`: Circle's mint, already run once against Sui
+  without executing it. The payer's wallet signs it.
+- **Your own Sui node.** [`buildSuiMint`](/docs/sdk/build#into-sui) builds the same mint from Circle's
+  message and attestation, against your own node.
+
+### What the receiver pays
+
+Only the Sui gas for the mint. Real mints cost about 0.002 to 0.003 SUI, and the claim page says to
+expect under 0.01 SUI. The wallet that signs pays the gas and gets nothing else: the USDC goes to the
+address the burn named. Circle may take a fee out of the minted amount for a Fast transfer; routes
+into Sui are Standard, where it is usually zero. The quote shows every fee before anything is signed.
+
+A mint can only happen once. If someone already minted the transfer, the claim answers
+[`already_delivered`](/docs/errors/already_delivered) and nobody pays for a second mint.
+
+## Track it
+
+Track a transfer into Sui like any other, by the chain the burn was made on and the burn's
+identifier: [`getTransfer`](/docs/guides/track-a-transfer), or `waitForDelivery` to poll until it
+settles.
+
+| `state` | What it means on a route into Sui |
+|---|---|
+| `pending` | Circle has not attested the burn yet |
+| `delivering` | Xebra's relayer has submitted the mint, or is about to. `deliveryTx` is the Sui transaction once it is sent |
+| `delivered` | The USDC is on Sui. `claimUrl` is null |
+| `needs_claim` | Attested, and nobody has minted it. Finish it as above, from `claimUrl` or through the API |
+
+```ts twoslash
+import { createXebraClient } from "@xebra/sdk";
+
+const xebra = createXebraClient();
+declare const burnHash: `0x${string}`;
+// ---cut---
+const status = await xebra.waitForDelivery("arc", burnHash);
+if (status.state === "needs_claim") {
+  // The relayer did not finish it: the receiver can, at status.claimUrl.
+  console.log(status.reason, status.claimUrl);
+}
+```
+
+`needs_claim` does not change on its own once the relayer has refused, so `waitForDelivery` returns
+it. Ask again later if the reason says the relayer was only briefly unavailable.
+
+## Errors you may see
+
+- [`invalid_recipient`](/docs/errors/invalid_recipient): the recipient is not a Sui address, or a SuiNS
+  name could not be resolved.
+- [`amount_below_minimum`](/docs/errors/amount_below_minimum): the amount is below what the route
+  accepts. The problem's `minimum` field says what is.
+- [`route_unavailable`](/docs/errors/route_unavailable): the route into Sui is not live right now.
+- [`not_ready`](/docs/errors/not_ready), when claiming: Circle has not attested the burn yet.

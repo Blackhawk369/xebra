@@ -1,0 +1,278 @@
+---
+title: Send from Aptos
+description: Move USDC from an Aptos account with a burn and a fee transaction, signed in any Aptos wallet that takes a payload.
+---
+
+From Aptos the user's wallet runs Circle's CCTP burn script, then pays Xebra's fee in a second
+transaction. To an EVM chain, Arc or Solana, Circle's Forwarding Service mints on the destination. To
+Stellar nothing forwards: the mint is a second transaction on Stellar that Xebra's relayer, or anyone
+with a Stellar account, sends.
+
+Which chains Aptos sends to changes as routes open. Read it from
+[`GET /v1/routes`](/docs/api/routes/list-routes) or the table on [Routes](/docs/concepts/routes), never
+from a list in your own code. A route that is not live answers [`route_unavailable`](/docs/errors/route_unavailable).
+
+## What you need
+
+- The sender's Aptos address (`0x` and 64 hex characters). The account must exist on chain, hold
+  enough USDC, and hold a little APT for the network fee.
+- The recipient's address on the destination: an `0x` address on an EVM chain, a wallet address on
+  Solana, or a Stellar account (`G...`) or deposit address (`M...`).
+- An Aptos wallet that implements AIP-62 (Aptos's Wallet Standard) at version 1.1.0 or later, which
+  is the version that takes a payload. Petra, Nightly and OKX register themselves there. See
+  [Wallet integration](/docs/guides/wallet-integration).
+
+## Speed
+
+Aptos sends at `standard` only. Asking for `fast` is refused with
+[`route_unavailable`](/docs/errors/route_unavailable).
+
+## The recipient
+
+- **An EVM chain or Arc:** the recipient's `0x` address. Circle's fee for delivering is in the quote as
+  `fees.delivery`.
+- **Solana:** pass the recipient's wallet address. The API reads its USDC token account itself, and the
+  burn names that account. A wallet with no USDC account yet costs more to deliver to, and the quote
+  includes it only when it knows the `recipient`.
+- **Stellar:** a `G...` account or an `M...` deposit address, never a contract (`C...`). The account must
+  exist and hold a USDC trustline, because a mint to one that does not cannot be checked before the
+  burn. For an `M...` address the trustline checked is the one on the `G...` account behind it.
+
+## The steps
+
+`createTransfer` returns the burn, and after it Xebra's fee:
+
+| `id` | `tx.kind` | What it does |
+|---|---|---|
+| `burn` | `aptos` | Runs Circle's CCTP burn script. It burns the amount minus Xebra's fee, naming the destination and recipient |
+| `fee` | `aptos_call` | Moves Xebra's fee in USDC to Xebra's address with `0x1::primary_fungible_store::transfer` |
+
+The fee is its own transaction because Circle's burn is a fixed script that cannot carry it. Xebra's
+fee is 0.01 USDC plus 0.01% of the amount, and `fees.xebra` in the quote shows it. `amount` is what
+leaves the wallet in total: the burn is the rest. The `fee` step is there whenever `fees.xebra` is above
+zero, which is every Aptos route today.
+
+The two kinds are not shaped alike:
+
+- `aptos` is `{ chainId, bytecode, arguments }`: the script and its arguments (`amount`,
+  `destinationDomain`, `mintRecipient`, `destinationCaller`, `burnToken`, `maxFee`,
+  `minFinalityThreshold`, `hookData`). `chainId` is `1`, Aptos mainnet.
+- `aptos_call` is `{ chainId, function, typeArguments, functionArguments }`: an entry function, as an
+  Aptos wallet takes it.
+
+Ask for the signatures in the order of `steps`, and wait for the burn to be submitted before asking
+for the fee.
+
+## In code
+
+`aptosBurnPayload` from `@xebra/sdk/build` turns the `aptos` step into the script payload a wallet
+signs. The `fee` step is already in the shape a wallet takes, so it is passed on as it is.
+
+```ts twoslash
+import { createXebraClient } from "@xebra/sdk";
+import { type AptosBurnArgsJson, aptosBurnArgsFromJson, aptosBurnPayload } from "@xebra/sdk/build";
+
+// Your Aptos wallet's AIP-62 `signAndSubmitTransaction`: signs, submits, returns the hash.
+declare function signAndSubmitAptos(input: { payload: unknown }): Promise<`0x${string}`>;
+
+const xebra = createXebraClient();
+
+const quote = await xebra.quote({ from: "aptos", to: "base", amount: "25" });
+
+const { steps } = await xebra.createTransfer({
+  from: "aptos",
+  to: "base",
+  amount: "25",
+  sender: "0xSender...", // 0x and 64 hex characters
+  recipient: "0xRecipient...",
+  maxTotalFee: quote.fees.total,
+});
+
+let burnHash: `0x${string}` | undefined;
+for (const step of steps) {
+  if (step.expiresAt && Date.now() > Date.parse(step.expiresAt)) {
+    throw new Error("The burn's price has expired; build the transfer again.");
+  }
+  if (step.tx.kind === "aptos") {
+    // The API types these as plain strings; they are the 0x-prefixed hex `aptosBurnArgsFromJson` checks.
+    const args = aptosBurnArgsFromJson(step.tx.arguments as AptosBurnArgsJson);
+    const payload = aptosBurnPayload(args);
+    burnHash = await signAndSubmitAptos({ payload });
+  } else if (step.tx.kind === "aptos_call") {
+    const { function: fn, typeArguments, functionArguments } = step.tx;
+    await signAndSubmitAptos({ payload: { function: fn, typeArguments, functionArguments } });
+  } else {
+    throw new Error(`unexpected ${step.tx.kind} step`);
+  }
+}
+
+if (burnHash) {
+  const status = await xebra.waitForDelivery("aptos", burnHash);
+  console.log(status.state);
+}
+```
+
+The steps carry no gas settings: the wallet estimates the gas and shows it. The wallet's answer to
+`signAndSubmitTransaction` is `{ status: "Approved", args: { hash } }` or `{ status: "Rejected" }` in
+AIP-62, and a few wallets return the hash bare. Read the hash from whichever your wallet gives, and
+check it is `0x` and 64 hex characters before you track it.
+
+## The burn's price expires
+
+To an EVM chain, Arc or Solana, Circle's fee is fixed into the burn when it is built, so the `burn`
+step carries the quote's `expiresAt`. If the burn is signed after that, call `createTransfer` again
+first: the fee may have moved. The API refuses with [`fee_above_limit`](/docs/errors/fee_above_limit)
+rather than build a burn at a fee nobody saw.
+
+To Stellar Circle is paid nothing, so the burn's `expiresAt` is null. The `fee` step's is null too.
+
+## Into Stellar: the minimum
+
+Nothing forwards into Stellar, so each mint costs Xebra's relayer a Stellar transaction, and the API
+asks for a burn of at least 1 USDC. With Xebra's fee on top, the smallest amount that builds is a
+little more than 1.01 USDC, and [`amount_below_minimum`](/docs/errors/amount_below_minimum) says exactly
+how much in its `minimum` field.
+
+The [0.5.0 changelog](/docs/changelog) says "about 1.0102 USDC". Checked against
+`GET /v1/quote?from=aptos&to=stellar` on 2026-12-18, the figure is **1.010101 USDC**: an amount of `1`
+answered `amount_below_minimum` with `minimum: "1.010101"`, and `1.02` was quoted. It is the 1 USDC
+burn plus 0.01 USDC plus 0.01% of the amount, so the changelog's figure is the same number rounded up.
+Do not copy either into your code. Read `minimum` from the quote, because it moves with the fee.
+
+The other routes have their own minimums, which follow Circle's delivery fee: on the same day Arc was
+0.32 USDC and Base 0.69 USDC, and Solana 1.02 USDC. They are not constants either.
+
+## Errors you may see
+
+- [`insufficient_balance`](/docs/errors/insufficient_balance): the sender holds less USDC than the amount,
+  or the Aptos account does not exist on chain yet (so it holds no USDC and no APT).
+- [`fee_above_limit`](/docs/errors/fee_above_limit): Circle's fee rose above `maxTotalFee`, or above
+  what the quote showed. Quote again and show the new total.
+- [`invalid_request`](/docs/errors/invalid_request): the sender is not an Aptos address.
+- [`invalid_recipient`](/docs/errors/invalid_recipient): the recipient is not valid on the destination
+  (a burn address, say), or a Stellar recipient does not exist yet or has no USDC trustline.
+- [`transaction_rejected`](/docs/errors/transaction_rejected): the API ran the burn against Aptos
+  mainnet and it would abort, or the message it would emit did not match what was asked. Nothing is
+  burned. The problem's `detail` says why.
+- [`upstream_unavailable`](/docs/errors/upstream_unavailable): Circle or an Aptos node could not be
+  read just now. Nothing was built. Try again shortly.
+- [`route_unavailable`](/docs/errors/route_unavailable): the route is not live, or `fast` was asked for.
+- [`amount_below_minimum`](/docs/errors/amount_below_minimum) and
+  [`amount_above_maximum`](/docs/errors/amount_above_maximum): the size of the transfer. The problem's
+  `minimum` or `maximum` field says what is accepted.
+
+These are the API's answers. For what fails in the wallet or on the chain after that, see
+[When it goes wrong](#when-it-goes-wrong).
+
+## When it goes wrong
+
+An Aptos transfer has one irreversible point: the burn being executed on Aptos. The API's refusals
+come before it and cost nothing. The `fee` transaction is a separate payment that happens after the
+burn: it moves Xebra's fee and nothing else, and the burn does not depend on it going through. What
+every executed Aptos transaction does spend, whether it succeeds or aborts, is APT for gas.
+
+| What happened | Has money moved? | What to do |
+|---|---|---|
+| The quote or `createTransfer` refused | No | Fix what the error [`code`](/docs/errors) names, then ask again |
+| The sender has no APT | No | Send the sender some APT, then continue |
+| The wallet declined the burn | No | Ask again, or build the transfer again |
+| The wallet declined the fee after the burn | The burn went out; Xebra's fee was not paid | Ask for the same `fee` step again |
+| The burn aborted on chain | No USDC moved. Gas is spent | Find the cause, then build again |
+| The network failed after signing | Unknown until you read the chain | Find the hash in the sender's history before anything else |
+| The burn landed but delivery stopped | Burned and attested; not yet minted | [Claim it](/docs/guides/claim-a-stuck-transfer) |
+| Circle could not be read | Nothing changed; the burn is safe | Show "checking" and ask again |
+
+### Refused before anything was signed
+
+Before it builds, the API checks the sender's address, the amount, the recipient on the destination,
+the price and the fee cap, the sender's account and USDC balance, and then it runs the burn against
+Aptos mainnet and reads back the message it would emit. A burn that would strand USDC is never handed
+to a wallet. A refusal is a problem with a `code`; the list [above](#errors-you-may-see) has the common
+ones and [Errors](/docs/errors) has them all. Nothing was signed, so nothing moved. Fix what the
+`detail` names and call `createTransfer` again.
+
+### The sender has no APT
+
+The network fee on Aptos is paid in APT. The API checks that the account exists, and that it holds the
+USDC, but a sender with USDC and no APT builds fine and fails in the wallet, which cannot simulate or
+send the transaction. Nothing was submitted, so nothing moved. Send the sender some APT and carry on
+from the step that failed.
+
+### The wallet declined
+
+A declined prompt answers `{ status: "Rejected" }`, or throws, depending on the wallet. Nothing was
+signed or submitted for that step.
+
+- **Declined the burn:** nothing moved. Tell the user the transfer was not sent and offer to try again.
+- **Declined the fee, after the burn went out:** the burn stands and the USDC is on its way. Only
+  Xebra's fee is unpaid. Ask for the same `fee` step again; it does not need building again. Do not
+  call `createTransfer` for it, because that builds a new burn.
+
+### The burn aborted on chain
+
+An Aptos transaction that aborts is undone: no USDC left the wallet and nothing was burned. The gas is
+spent. The wallet and the API both simulate the burn first, which is why this is rare. Common causes
+are a balance that dropped between building and signing, and a wallet on the wrong network.
+
+Circle's script is compiled against Aptos mainnet. A wallet on testnet or devnet cannot run it, so
+check that the wallet reports chain id `1` before asking for the signature. Then call `createTransfer`
+again, which re-checks the balance and re-prices the burn.
+
+An aborted burn never reaches Circle, so tracking it never settles: `getTransfer` answers `pending`,
+and `waitForDelivery` keeps polling until it times out. Read the transaction on an Aptos explorer to
+tell an abort from a burn that is still on its way.
+
+### The network failed after signing
+
+If `signAndSubmitTransaction` throws a network error or never answers after the user signed, the
+transaction may or may not have been submitted. Find out before doing anything else:
+
+- Open the sender's address in an Aptos explorer ([Aptos Explorer](https://explorer.aptoslabs.com),
+  [Aptoscan](https://aptoscan.com)) and read its most recent transactions. The burn was signed by that
+  address. The wallet's own activity list shows it too.
+- If it is there and succeeded, copy its hash. That hash is the transfer, and Xebra can track it from
+  then on.
+- If it is there and aborted, see above.
+- If it is not there after a minute or two, the burn did not go out, and building the transfer again
+  is safe.
+
+Do not use Xebra's tracking for this: until Circle has seen a burn it answers `pending`, the same for a
+burn that is on its way as for one that never existed.
+
+Never build and sign a second burn while the first is unaccounted for. A new burn is a new transaction
+with its own hash, and both can land, which burns twice. Build a new transfer only once the first is
+known not to have landed.
+
+The same goes for the fee: look for a transfer of USDC to Xebra's address in the sender's history
+before sending it again, or Xebra's fee is paid twice.
+
+### The burn landed but the money did not arrive
+
+This is past the irreversible point but not lost. Where the state is `needs_claim` or `failed`, the
+USDC is attested and still pays the recipient the burn named. Whoever finishes it only pays the
+destination's network fee. See [Claim a stuck transfer](/docs/guides/claim-a-stuck-transfer) and
+[Recovery](/docs/concepts/recovery). Do not fix it by sending the transfer again: that burns a second
+time. For a short explanation to give users, see
+[My transfer is stuck](/docs/guides/my-transfer-is-stuck).
+
+Into Stellar, `needs_claim` is also what an attested burn reads as until the mint is on Stellar, so it
+is normal for a short while after Circle attests it. Xebra's own app asks the relayer to finish it. From
+the API, `getTransfer` only reads Stellar and does not send the mint: if it stays `needs_claim`, call
+[`createClaim`](/docs/api/claims/create-claim) with `chain: "aptos"`, the burn's hash as `tx`, and a
+Stellar account with a little XLM as `payer`. It returns one step, `id: "claim"`, `tx.kind: "stellar"`,
+whose source is the payer. `claimUrl` is null for Aptos. The payer does not need to be the recipient: the mint always pays the
+recipient the burn names.
+
+If the mint on Stellar cannot be read just now, the API answers
+[`upstream_unavailable`](/docs/errors/upstream_unavailable) rather than `needs_claim`, so as not to send
+anyone to claim a transfer that may already be delivered. Ask again shortly.
+
+A claim can be refused with [`not_ready`](/docs/errors/not_ready) (Circle has not attested the burn
+yet), [`already_delivered`](/docs/errors/already_delivered) (the USDC is already minted) or
+[`invalid_request`](/docs/errors/invalid_request) (the payer is not a Stellar account, or does not exist
+yet).
+
+## Track
+
+The burn's identifier is its transaction hash, `0x` and 64 hex characters, with `aptos` as `chain`.
+Track the burn, not the fee. See [Track a transfer](/docs/guides/track-a-transfer).

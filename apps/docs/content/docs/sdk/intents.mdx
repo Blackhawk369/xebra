@@ -217,6 +217,10 @@ if (status === "SUCCESS") console.log("credited to intentsAccount");
 else console.log(status); // REFUNDED or FAILED: see Refunds below
 ```
 
+Once Circle's mint has landed on the deposit address, `submitDeposit(depositAddress, mintTxHash)`
+tells 1Click which transaction paid it. 1Click watches its addresses anyway, so this is optional: it
+speeds the pickup, and if it fails the transfer is unaffected.
+
 `status(depositAddress)` is one look, without polling. 1Click's statuses, in order:
 
 | Status | Meaning |

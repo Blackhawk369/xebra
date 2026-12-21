@@ -4,7 +4,8 @@ description: Move USDC from an EVM chain with an approval when needed and one bu
 ---
 
 From an EVM chain the user's wallet calls Circle's CCTP contracts directly: an approval if the current
-allowance is short, then the burn. Circle's Forwarding Service mints on the destination.
+allowance is short, then the burn. Circle's Forwarding Service mints on the destination, except into
+Stellar and Sui, where it does not deliver: see [Into Stellar and into Sui](#into-stellar-and-into-sui).
 
 Which EVM chains can start a transfer, and where they reach, changes as routes open. Read it from
 [`GET /v1/routes`](/docs/api/routes/list-routes) or the table on [Routes](/docs/concepts/routes), never
@@ -24,12 +25,13 @@ that charge as `fees.circle`. Pass the same `speed` to `quote` and `createTransf
 
 ## The steps
 
-`createTransfer` returns one or two steps, each with `tx.kind: "evm"`:
+`createTransfer` returns one to three steps, each with `tx.kind: "evm"`:
 
 | `id` | When | What it does |
 |---|---|---|
 | `approve` | Only when the sender's allowance to Circle is below the amount | Approves exactly the amount, no more |
 | `burn` | Always | Burns the USDC on the source chain, naming the destination and recipient |
+| `fee` | Into Stellar and Sui, when Xebra charges a fee | Pays Xebra's fee in its own transaction, after the burn |
 
 Each `tx` is `{ chainId, to, data, value: "0" }`. Send them in order, and wait for the approval's
 receipt before asking for the burn: the burn fails while the allowance is short.
@@ -133,7 +135,8 @@ sender has gas, build the transfer again and the answer has only the burn.
 
 Arc pays gas in USDC rather than a separate token, which is why the API keeps a small USDC reserve
 there and answers [`insufficient_balance`](/docs/errors/insufficient_balance) when the amount would
-eat into it.
+eat into it. A sender who holds EURC on Arc swaps it to USDC first: see
+[Fund an Arc transfer from EURC](/docs/guides/fund-arc-from-eurc).
 
 ### The wallet declined
 
@@ -201,6 +204,73 @@ network fee. See [Claim a stuck transfer](/docs/guides/claim-a-stuck-transfer) a
 [Recovery](/docs/concepts/recovery). Do not fix it by sending the transfer again: that burns a second
 time. For a short explanation to give users, see
 [My transfer is stuck](/docs/guides/my-transfer-is-stuck).
+
+## Into Stellar and into Sui
+
+Circle's Forwarding Service does not deliver to Stellar or to Sui. The burn is the same kind of
+transaction, but the end is different: after Circle attests it, a mint has to be submitted on the
+destination. Xebra's relayer does that and pays its fee where it can; otherwise the receiver, or
+anyone, finishes it. The mint always pays the recipient the burn named.
+
+On both, Circle charges nothing and there is no delivery fee: Xebra's fee, when there is one, is the
+separate `fee` step. The quote shows every fee before anything is signed. Only `standard` is offered. Nothing Circle prices is
+fixed into the burn, so the `burn` step has `expiresAt: null`.
+
+### Into Stellar
+
+**What the receiver needs.** A Stellar account (`G...`), or an exchange deposit address (`M...`: an
+account plus the exchange's deposit id). The account must already exist and hold a USDC trustline.
+The API checks both before it builds and refuses with
+[`invalid_recipient`](/docs/errors/invalid_recipient), so nothing is signed for a recipient that
+cannot receive. A contract (`C...`) is refused: it has no trustline to check before the burn.
+
+**How it lands.** The burn names Circle's `CctpForwarder` on Stellar as both recipient and caller,
+with a hook that carries the Stellar address. Once the burn is attested, Xebra's relayer submits the
+mint through the forwarder and pays the XLM fee. It does so for burns of at least 1 USDC.
+
+**How to track it.** By the source chain and the burn's hash, as for any EVM transfer. The status is
+read from Stellar's own mint record, not from Circle's forwarding:
+
+| `state` | Meaning |
+|---|---|
+| `pending` | Circle has not attested the burn yet |
+| `delivering` | Xebra's relayer is submitting the mint |
+| `delivered` | The USDC is in the Stellar account |
+| `needs_claim` | Attested and not minted: the relayer did not finish it. `claimUrl` links to the claim page |
+
+To finish a `needs_claim` transfer yourself, call [`createClaim`](/docs/sdk/client#createclaimr) with a
+Stellar `payer`. The answer is one `claim` step with `tx.kind: "stellar"`: the mint through the
+forwarder, paid for by the payer's Stellar account.
+
+### Into Sui
+
+**What the receiver needs.** A Sui address: `0x` and 64 hex characters, or a SuiNS name such as
+`alice.sui`, which the API resolves and shows back as `resolvedRecipient`. `checkSuiAddress` from
+`@xebra/sdk/core` refuses an EVM address and Sui's system addresses. Nothing on Sui for the usual
+case.
+
+**How it lands.** The burn goes straight to Circle's messenger, naming the Sui address as recipient
+and no caller, so anyone may submit the mint. Once the burn is attested, Xebra's relayer submits
+Circle's mint on Sui and pays the gas, for burns of at least 1 USDC from the chains it is set up for.
+If it does not, the receiver mints it from any Sui wallet and pays only the Sui gas, usually well
+under 0.01 SUI. The USDC still goes to the address the burn named, whoever signs.
+
+**How to track it.** By the source chain and the burn's hash:
+
+| `state` | Meaning |
+|---|---|
+| `pending` | Circle has not attested the burn yet |
+| `delivering` | Xebra's relayer has submitted the mint, or is about to. `deliveryTx` is the Sui transaction once sent |
+| `delivered` | The USDC is on Sui |
+| `needs_claim` | Attested and not minted. The receiver finishes it at `claimUrl` with a Sui wallet |
+
+To finish it yourself, call [`createClaim`](/docs/sdk/client#createclaimr) with a Sui `payer`. The
+answer is one `claim` step with `tx.kind: "sui"` for that wallet to sign.
+
+### Polling is what finishes it
+
+You do not call the relayer. Tracking the transfer, with `getTransfer` or `waitForDelivery`, hands an
+attested burn to it. When the relayer refuses, the status stays `needs_claim` with its `reason`.
 
 ## Track
 

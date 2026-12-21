@@ -9,11 +9,28 @@
  * before") is left out, never filled with an example.
  */
 
-import { type ReactNode, createContext, useCallback, useContext, useId, useState } from "react";
+import {
+  type ReactNode,
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useId,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
 import { friendlyAddressError, receiverRefusal } from "../../lib/address-family";
+import { coinDisplay } from "../../lib/coins";
+import { formatShortDate } from "../../lib/format-locale";
+import { canReadClipboard, readPastedAddress } from "../../lib/paste-address";
+import { looksLikePaymentLink, readPaymentLink } from "../../lib/payment-link";
 import { addressGroups, shortFigure, splitFigure } from "../../lib/send-format";
 import { memoOf } from "../../lib/stellar-memo";
+import { useFlash } from "../../lib/use-flash";
+import { Announce } from "../ui/announce";
 import { CHAIN_NAMES, type Chain, ChainGlyph } from "./chain-glyph";
+import { CHECK_STEP } from "./progress-words";
 import {
   AutoTo,
   NewAddressNote,
@@ -23,6 +40,10 @@ import {
   SendHold,
   StellarMemo,
   SwitchChain,
+  forgetLinkNotes,
+  keepLinkNotes,
+  linkNotesFor,
+  rememberLinkMemo,
   useEchoReceiver,
   useMismatch,
   useSavedReceiver,
@@ -94,9 +115,15 @@ export function SendBody({ children }: { children: ReactNode }) {
   );
 }
 
+/** A coin's own logo from `lib/coins.ts`, or its initial when there is no logo for it. */
 export function CoinLogo({ coin = "USDC" }: { coin?: string | undefined }) {
-  if (coin !== "USDC") return null;
-  return <img className="lg" src="/tokens/usdc.svg" alt="" width={22} height={22} />;
+  const logo = coinDisplay(coin)?.logoPath;
+  if (logo) return <img className="lg" src={logo} alt="" width={22} height={22} />;
+  return (
+    <span className="lg lg-initial" aria-hidden="true">
+      {coin.trim().charAt(0).toUpperCase()}
+    </span>
+  );
 }
 
 export function ChainLogo({ chain }: { chain: string }) {
@@ -225,12 +252,66 @@ export function AddressField({
   children?: ReactNode | undefined;
 }) {
   const [editing, setEditing] = useState(false);
+  // Known only in the browser, so the first render matches the server's and the button comes after.
+  const [canPaste, setCanPaste] = useState(false);
+  const [pasteNote, setPasteNote] = useState<string | null>(null);
+  useEffect(() => setCanPaste(canReadClipboard(navigator)), []);
+  const area = useRef<HTMLTextAreaElement>(null);
+  // Whatever changes the field (typing, a saved name, Paste) makes an old refusal stale and may
+  // wrap the address onto another line, which typing alone would not have made the field grow for.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `value` is the trigger, not an input
+  useEffect(() => {
+    setPasteNote(null);
+    const t = area.current;
+    if (t) {
+      t.style.height = "auto";
+      t.style.height = `${t.scrollHeight}px`;
+    }
+  }, [value]);
+  // Why the last pasted payment link was refused, shown while the field it emptied stays empty.
+  const [refusedLink, setRefusedLink] = useState<string | null>(null);
+  // The same address pasted from another link changes no value, but its notes may differ.
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
   const read = value.trim() !== "" && !editing;
+  /** Typed, picked from the saved names, or pasted: it all lands here, so the same checks run. */
+  const change = (text: string) => {
+    setPasteNote(null);
+    if (looksLikePaymentLink(text)) {
+      // A pasted link gives its recipient, never its amount: the notes say the rest.
+      const r = readPaymentLink(text.replace(/\s+/g, ""));
+      if (!r.ok) {
+        // The old address must not stay ready to send after a link that was not taken.
+        forgetLinkNotes();
+        setRefusedLink(r.error);
+        // The field grew to fit the link while it was in it.
+        if (area.current) area.current.style.height = "auto";
+        onChange("");
+        return;
+      }
+      if (r.memo) rememberLinkMemo(r.address, r.memo.base, r.memo.id);
+      keepLinkNotes(r.address, r.notes);
+      setRefusedLink(null);
+      redraw();
+      onChange(r.address);
+      return;
+    }
+    forgetLinkNotes();
+    setRefusedLink(null);
+    onChange(text.replace(/\s+/g, ""));
+  };
+  const paste = async () => {
+    const pasted = await readPastedAddress(navigator);
+    if (pasted.ok) change(pasted.text);
+    else setPasteNote(pasted.message);
+  };
   const mismatch = useMismatch(value, receiver);
   const saved = useSavedReceiver(receiver?.to ?? "", value);
   useEchoReceiver(receiver?.to, value);
   const refusal = receiver ? receiverRefusal(value, receiver.to) : null;
+  const refused = value.trim() === "" ? refusedLink : null;
+  const linkNotes = linkNotesFor(value.trim());
   const error =
+    refused ??
     refusal ??
     mismatch?.text ??
     (receiver?.error ? friendlyAddressError(receiver.error, chainName(receiver.to)) : null);
@@ -253,6 +334,7 @@ export function AddressField({
       <div className={`well addr${bad ? " bad" : ""}`}>
         <div className={`stack${read ? " read" : ""}`}>
           <textarea
+            ref={area}
             id={id}
             rows={1}
             autoComplete="off"
@@ -265,7 +347,7 @@ export function AddressField({
             aria-describedby={error ? errId : describedBy}
             onFocus={() => setEditing(true)}
             onBlur={() => setEditing(false)}
-            onChange={(e) => onChange(e.target.value.replace(/\s+/g, ""))}
+            onChange={(e) => change(e.target.value)}
             onInput={(e) => {
               const t = e.currentTarget;
               t.style.height = "auto";
@@ -276,11 +358,35 @@ export function AddressField({
             <Grouped value={value.trim()} />
           </p>
         </div>
+        {canPaste && (
+          <button
+            type="button"
+            className="sm paste"
+            disabled={disabled}
+            onClick={() => void paste()}
+          >
+            Paste
+          </button>
+        )}
       </div>
+      {pasteNote && (
+        <p className="err" id={`${id}-paste`} role="alert">
+          {pasteNote}
+        </p>
+      )}
       {error && (
         <p className="err" id={errId} role="alert">
           {error}
         </p>
+      )}
+      {linkNotes.length > 0 && (
+        <div aria-live="polite">
+          {linkNotes.map((note) => (
+            <p className="hint" key={note}>
+              {note}
+            </p>
+          ))}
+        </div>
       )}
       <AutoTo address={value} receiver={receiver} disabled={disabled} />
       {receiver?.to === "stellar" && (
@@ -553,24 +659,28 @@ export function ReviewScreen({
 }
 
 function CopyAddress({ value }: { value: string }) {
-  const [said, setSaid] = useState<string | null>(null);
+  // Back to "Copy" after a moment, with the timer dropped if the screen goes first.
+  const [said, say] = useFlash<string>();
   return (
-    <button
-      type="button"
-      className="sm"
-      aria-label={said ?? "Copy address"}
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(value);
-          setSaid("Copied");
-        } catch {
-          setSaid("Could not copy");
-        }
-        setTimeout(() => setSaid(null), 2000);
-      }}
-    >
-      {said ?? "Copy"}
-    </button>
+    <>
+      <button
+        type="button"
+        className="sm"
+        aria-label={said ?? "Copy address"}
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(value);
+            say("Copied");
+          } catch {
+            say("Could not copy");
+          }
+        }}
+      >
+        {said ?? "Copy"}
+      </button>
+      {/* A changed label is not spoken; this is. */}
+      <Announce message={said} />
+    </>
   );
 }
 
@@ -581,7 +691,7 @@ function CopyAddress({ value }: { value: string }) {
 export function MovingScreen({
   title = "On the way",
   lede,
-  steps = ["You approve", "It leaves", "Circle confirms", "They get it"],
+  steps = ["You approve", "It leaves", CHECK_STEP, "They get it"],
   done,
   nowLine,
   stuck,
@@ -643,6 +753,28 @@ const Glyph = () => (
   </svg>
 );
 
+/**
+ * What Share sends, said before it is sent: a short message and a link to the transfer. The link
+ * is a page that shows the amount and the receiver's address, so it is not for every group chat.
+ */
+const SHARE_SENDS = "a short message and a link that shows the amount and the receiver's address";
+export const SHARE_NOTE = `Share sends ${SHARE_SENDS}.`;
+/** The button's name while it says "Share": it starts with the word on it. */
+export const SHARE_NAME = `Share: sends ${SHARE_SENDS}`;
+
+/**
+ * The Share button's words and its accessible name. Idle, the name carries what Share sends; once
+ * it has copied or failed, the name is just the words on the button, so that is what is announced.
+ */
+export function shareButton(state: "copied" | "failed" | null): {
+  text: string;
+  name: string | undefined;
+} {
+  if (state === "copied") return { text: "Copied", name: undefined };
+  if (state === "failed") return { text: "Could not share", name: undefined };
+  return { text: "Share", name: SHARE_NAME };
+}
+
 /** Done: the boarding pass. */
 export function DonePass({
   title = "It arrived",
@@ -681,7 +813,8 @@ export function DonePass({
   share?: { text: string; url?: string | undefined } | undefined;
   details?: ReactNode[] | undefined;
 }) {
-  const [shared, setShared] = useState<"" | "copied" | "failed">("");
+  // What Share did when it fell back to the clipboard, for a couple of seconds.
+  const [shared, flashShared] = useFlash<"copied" | "failed">();
   // A name saved for this receiver on this device: the pass speaks of them by it.
   const who = useSavedReceiver(to, address).name;
   const heading = who && title === "It arrived" ? `${who} got it` : title;
@@ -695,11 +828,11 @@ export function DonePass({
         return;
       }
       await navigator.clipboard.writeText(share.url ? `${share.text} ${share.url}` : share.text);
-      setShared("copied");
+      flashShared("copied");
     } catch (e) {
       // Closing the share sheet is not a failure.
       if (e instanceof DOMException && e.name === "AbortError") return;
-      setShared("failed");
+      flashShared("failed");
     }
   };
   return (
@@ -769,11 +902,25 @@ export function DonePass({
                 </button>
               ))}
             {share && (
-              <button type="button" className="second" onClick={doShare}>
-                {shared === "copied" ? "Copied" : shared === "failed" ? "Could not share" : "Share"}
+              <button
+                type="button"
+                className="second"
+                onClick={doShare}
+                aria-label={shareButton(shared).name}
+              >
+                {shareButton(shared).text}
               </button>
             )}
           </div>
+          {/* A changed label is not spoken; this is. Said as the button reads. */}
+          {share && (
+            <Announce
+              message={
+                shared === "copied" ? "Copied" : shared === "failed" ? "Could not share" : null
+              }
+            />
+          )}
+          {share && <p className="foot">{SHARE_NOTE}</p>}
           {/* The sender's own pass only: a public receipt (`actions`) is not theirs to save from. */}
           {!actions && address && to && <SaveReceiver to={to} address={address} />}
           {details && details.length > 0 && (
@@ -793,5 +940,4 @@ export function DonePass({
   );
 }
 
-export const today = (): string =>
-  new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+export const today = (locale?: string): string => formatShortDate(new Date(), locale);

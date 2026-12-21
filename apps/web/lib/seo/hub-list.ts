@@ -1,5 +1,5 @@
 /**
- * The four hub pages: everything about one chain, one way. Kept apart from what they say
+ * The hub pages: everything about one chain, one way. Kept apart from what they say
  * (`hubs.ts`), so the footer and home page can link them without carrying the text.
  */
 export const HUBS = [
@@ -7,6 +7,8 @@ export const HUBS = [
   { path: "/usdc-from-stellar", label: "USDC from Stellar", end: "from", chain: "stellar" },
   { path: "/usdc-to-sui", label: "USDC to Sui", end: "to", chain: "sui" },
   { path: "/usdc-from-sui", label: "USDC from Sui", end: "from", chain: "sui" },
+  { path: "/usdc-from-solana", label: "USDC from Solana", end: "from", chain: "solana" },
+  { path: "/usdc-from-aptos", label: "USDC from Aptos", end: "from", chain: "aptos" },
 ] as const;
 
 export type Hub = (typeof HUBS)[number];

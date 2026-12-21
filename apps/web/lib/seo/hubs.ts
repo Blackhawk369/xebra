@@ -1,4 +1,10 @@
-import { EVM_CHAINS, flatFeeFor, isEvmChainId } from "@xebra/sdk/core";
+import {
+  CLAIM_ONLY_DOMAINS,
+  EVM_CHAINS,
+  STELLAR_CCTP_DOMAIN,
+  flatFeeFor,
+  isEvmChainId,
+} from "@xebra/sdk/core";
 import { API_URL } from "../site";
 import type { Doc } from "./docs";
 import { FEES, usdc } from "./facts";
@@ -73,7 +79,10 @@ function flatExample(domain: number): string {
   return `on 100 USDC that is ${usdc(Number(fee))} USDC, and ${usdc(Number(amount - fee))} arrives`;
 }
 
-const flatRule = "0.01 USDC plus 0.01% of the amount";
+/** What Solana asks for a burn: the message account's rent and the network fee, as the form measured. */
+const SOLANA_BURN_COST = "about 0.0035 SOL";
+
+export const flatRule = "0.01 USDC plus 0.01% of the amount";
 const wrapperRule = `${FEES.bps / 100}% of the amount, at least ${FEES.minFeeUsdc} USDC`;
 const stellarLimits = `${FEES.minTransferUsdc} to ${FEES.stellarMaxTransferUsdc} USDC per transfer (as of ${FEES.asOf})`;
 
@@ -117,7 +126,7 @@ function toStellar({ ids, routes, has, evm }: Ends): Written {
   const faq: Faq[] = [
     {
       q: "Can I send straight to an exchange?",
-      a: "Yes, if the exchange gives you a Stellar deposit address starting with M. Xebra has no field for a memo, so do not send to a deposit address that needs one: send to your own Stellar wallet first, then forward it to the exchange with the memo. Whether an exchange credits a deposit that arrives this way is up to the exchange, so send a small amount first.",
+      a: 'Yes. An exchange deposit address starting with M works as it is. If the exchange gives you a G... address and a numeric memo ID, paste the address and type the number under "Add a memo (needed for exchanges)". A text memo cannot be carried yet, so send to your own Stellar wallet first, then forward it to the exchange with the memo. Whether an exchange credits a deposit that arrives this way is up to the exchange, so send a small amount first.',
     },
     {
       q: "Can I send from MetaMask?",
@@ -439,11 +448,211 @@ ${questions(faq)}`,
   };
 }
 
+/** Xebra's fee on `amount` whole USDC. One rule prices every transfer, so no destination is named. */
+const flatOn = (amount: number): string =>
+  usdc(Number(flatFeeFor(STELLAR_CCTP_DOMAIN, BigInt(amount) * 1_000_000n)));
+
+/** What happens to the mint on the far side of a route, from the route itself. */
+function finishedBy(r: RouteInfo): string {
+  if (r.via === "stellar-relayer") return "Xebra's relayer completes the mint";
+  // Circle does not deliver to these chains, whatever the route says about how it was priced.
+  const claimOnly =
+    isEvmChainId(r.to) && CLAIM_ONLY_DOMAINS.includes(EVM_CHAINS[r.to].cctpDomainId);
+  if (r.via === "claimed" || claimOnly) return "The recipient claims it";
+  return "Circle delivers it";
+}
+
+/** The most Circle may be paid to deliver on a route, with the dearer figure where an account is opened. */
+function circleMayTake(r: RouteInfo): string {
+  if (r.deliveryCapUnits === 0) return "Nothing";
+  const base = `${usdc(r.deliveryCapUnits)} USDC`;
+  return r.deliveryCapNewAccountUnits === null
+    ? base
+    : `${base}, or ${usdc(r.deliveryCapNewAccountUnits)} if it opens a Solana account`;
+}
+
+/** What a sender of 10, 100 and 1,000 USDC pays Xebra, the same on every page that states the rule. */
+const feeTable = () =>
+  table(
+    ["You send", "Xebra takes"],
+    [10, 100, 1_000].map((n) => [`${n.toLocaleString("en-US")} USDC`, `${flatOn(n)} USDC`]),
+  );
+
+/** A paragraph, or nothing: the pages build their text from what is on offer. */
+const when = (on: boolean, text: string) => (on ? `\n${text}\n` : "");
+
+function fromSolana({ ids, routes, has, evm }: Ends): Written {
+  const faq: Faq[] = [
+    {
+      q: "Which wallets can I send from?",
+      a: "Phantom, Solflare and Backpack, and any other Solana wallet that supports the Wallet Standard: the bridge lists the ones your browser has installed, so a new wallet shows up without a release.",
+    },
+    {
+      q: "How much SOL do I need?",
+      a: `A little, ${SOLANA_BURN_COST}. Solana charges it for the burn's message account and the network fee, and it comes from your wallet's SOL, not from the USDC you send.`,
+    },
+    {
+      q: "Does the receiving wallet have to be connected?",
+      a: "No. Xebra only asks for the recipient's address on the chain you are sending to. A wallet is needed on the other side only if you finish a stuck transfer yourself.",
+    },
+    {
+      q: "Is the USDC that arrives wrapped?",
+      a: "No. Circle burns the USDC on Solana and mints native USDC on the destination, so the recipient holds Circle's own coin and not a copy issued by a bridge.",
+    },
+  ];
+  const recovery = bullets([
+    "Your USDC is safe. A burn Circle has signed can still be minted, by you or by anyone else.",
+    "Open the bridge again in the same browser: it keeps the burn's signature and picks the transfer up where it stopped.",
+    evm.length > 0 &&
+      "To an EVM chain you can also finish it yourself at [claim](/claim): choose Solana as the chain you burned on, paste the transaction signature, and pay gas on the destination.",
+    has("stellar") &&
+      "Into Stellar, if the relayer cannot complete it, the Solana screen offers to finish it from your own Stellar wallet for a few hundredths of an XLM. The claim page does not submit mints on Stellar.",
+  ]);
+  return {
+    title: `Bridge USDC from Solana to ${headline(ids)}`,
+    description:
+      "Move native USDC off Solana with Phantom, Solflare or Backpack: where it can go, the fee, the SOL you need, how long it takes and what to do if it stalls.",
+    faq,
+    body: `# Bridge USDC from Solana
+
+Move native USDC off Solana to ${some(ids)}. Your Solana wallet burns the USDC and Circle mints the same amount of its own USDC on the other side. Nothing is wrapped, and Xebra never holds your money.
+
+## What you need
+
+${bullets([
+  "A Solana wallet that holds the USDC, such as Phantom, Solflare or Backpack.",
+  `A little SOL in the same wallet: ${SOLANA_BURN_COST}.`,
+  "The address that will receive the USDC on the destination chain.",
+])}
+
+## Where you can send
+
+${table(
+  ["To", "Who finishes it", "Most Circle may take for delivery"],
+  routes.map((r) => [routeLink(r, "to"), finishedBy(r), circleMayTake(r)]),
+)}
+
+The table is built from the routes switched on right now, so a chain that is not in it cannot be reached from Solana at the moment.
+
+## What it costs
+
+Xebra's fee is ${flatRule}, taken from what you enter inside the same transaction as the burn. The rest is burned.
+
+${feeTable()}
+${when(evm.length > 0, "To an EVM chain, Circle's delivery fee also comes out of the amount. It is quoted live before you sign, never above the figure in the table, and fees together stay within a tenth of what you send.")}${when(has("stellar"), "Into Stellar, Circle charges nothing.")}
+Solana's own cost is ${SOLANA_BURN_COST}, paid in SOL. The contracts have had no external audit.
+
+## How long it takes
+
+Once you sign, a transfer that Circle delivers usually takes a minute or two, which is what the bridge's review screen says. Into Stellar the bridge shows each step as it happens and promises no time, because Xebra's relayer finishes the mint after Circle signs.
+
+## How to send
+
+1. Open [the bridge](/#bridge), connect your Solana wallet and choose where to send.
+2. Enter the amount and the recipient's address. The review screen shows the fee and what arrives.
+3. Approve once in your wallet. Xebra's fee travels in the same transaction as the burn, so there is no second prompt.
+4. Leave the tab open: the bridge tells you when the USDC has landed.
+${when(has("stellar"), `## Sending to Stellar\n\nThe recipient is a Stellar account (G) or an exchange deposit address (M), and a G account has to exist and hold a [USDC trustline](/usdc-to-stellar#trustline) before you send. Circle does not deliver into Stellar, so Xebra's relayer completes the mint once Circle has signed. Send at least ${RELAYED_MIN_USDC} USDC.`)}
+## If it does not arrive
+
+${recovery}
+
+## Questions
+
+${questions(faq)}`,
+  };
+}
+
+function fromAptos({ ids, routes, has, evm }: Ends): Written {
+  const faq: Faq[] = [
+    {
+      q: "Which wallets can I send from?",
+      a: "Petra, Nightly, OKX and any other Aptos wallet that follows AIP-62, Aptos's wallet standard. The bridge shows the ones installed in your browser.",
+    },
+    {
+      q: "Why does my wallet ask twice?",
+      a: "Circle's Aptos burn is a fixed script that has no place for Xebra's fee, so the burn is one transaction and Xebra's fee is a second one, asked for right after. Approve both.",
+    },
+    {
+      q: "Do I need APT?",
+      a: "Yes, a little: Aptos charges its network fee in APT, taken from your wallet.",
+    },
+    {
+      q: "Is the USDC that arrives wrapped?",
+      a: "No. Native USDC is burned on Aptos and Circle mints its own USDC on the destination.",
+    },
+  ];
+  const delivered = evm.length > 0 || has("solana");
+  const recovery = bullets([
+    "Nothing is lost. After Circle signs the burn, the mint stays open to whoever submits it.",
+    "Open the bridge again in the same browser and it picks the transfer up from the burn's hash.",
+    delivered &&
+      "To an EVM chain or Solana you can finish it yourself at [claim](/claim): choose Aptos, paste the transaction hash and submit the mint from a wallet on the destination, paying its gas.",
+    has("stellar") &&
+      "Into Stellar, if the relayer cannot complete it, you can finish it from your own Stellar wallet for a few hundredths of an XLM. The claim page does not submit mints on Stellar.",
+  ]);
+  return {
+    title: `Bridge USDC from Aptos to ${headline(ids)}`,
+    description:
+      "Move native USDC off Aptos with Petra or Nightly: where it can go, the fee, the APT you need, the two approvals and what to do if a transfer stalls.",
+    faq,
+    body: `# Bridge USDC from Aptos
+
+Move native USDC off Aptos to ${some(ids)}. Your Aptos wallet burns the USDC with Circle's own script and Circle mints the same amount of its USDC on the other side. It is not a wrapped token, and Xebra never holds your money.
+
+## What you need
+
+${bullets([
+  "An Aptos wallet that holds the USDC, such as Petra or Nightly.",
+  "A little APT in the same wallet for Aptos's network fee.",
+  "Somewhere to send it: the receiving address on the chain you choose.",
+])}
+
+## Where you can send
+
+${table(
+  ["To", "Who finishes it", "Most Circle may take for delivery"],
+  routes.map((r) => [routeLink(r, "to"), finishedBy(r), circleMayTake(r)]),
+)}
+
+Only routes switched on right now are listed. If a chain is missing, Aptos cannot reach it today.
+
+## What it costs
+
+Xebra's fee is ${flatRule}, taken from what you enter. The wallet burns the rest, then asks for Xebra's fee as a separate transaction.
+
+${feeTable()}
+${when(delivered, "Where Circle delivers, its delivery fee also comes out of the amount: quoted live before you sign, never above the figure in the table, and with every fee together within a tenth of what you send.")}${when(has("solana"), "To Solana, Circle opens the recipient's USDC account if it has none, for the higher fee in the table. The bridge shows which applies before you sign.")}${when(has("stellar"), `Into Stellar, Circle charges nothing. Send at least ${RELAYED_MIN_USDC} USDC. The recipient is a G account or an M exchange deposit address, and a G account needs a [USDC trustline](/usdc-to-stellar#trustline) first.`)}
+The contracts have had no external audit.
+
+## How long it takes
+
+Once you have signed, a transfer that Circle delivers usually takes a few minutes, as the bridge says on its review screen. Into Stellar there is no promised time: Xebra's relayer completes the mint after Circle signs, and the bridge shows each step as it happens.
+
+## How to send
+
+1. Open [the bridge](/#bridge), connect your Aptos wallet and choose the destination.
+2. Enter the amount and the recipient's address, then read the review screen.
+3. Approve the burn, then approve Xebra's fee when the wallet asks again.
+4. Stay on the page until the bridge reports that the USDC has landed.
+
+## If it does not arrive
+
+${recovery}
+
+## Questions
+
+${questions(faq)}`,
+  };
+}
+
 const WRITERS: Record<Hub["path"], (e: Ends) => Written> = {
   "/usdc-to-stellar": toStellar,
   "/usdc-from-stellar": fromStellar,
   "/usdc-to-sui": toSui,
   "/usdc-from-sui": fromSui,
+  "/usdc-from-solana": fromSolana,
+  "/usdc-from-aptos": fromAptos,
 };
 
 /** A page for each hub that has a route on offer. */

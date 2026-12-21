@@ -45,6 +45,18 @@ valid amount, what is Base's chain id. It runs the same in a browser, a server a
 to build against your own Soroban or EVM node. You then read balances, allowances and Circle's fees
 yourself. See [Build](/docs/sdk/build).
 
+## Examples
+
+Runnable, read-only examples are in [`packages/sdk/examples`](https://github.com/xebra-org/xebra/tree/main/packages/sdk/examples) on GitHub:
+
+| File | What it does |
+|---|---|
+| `routes.ts` | Prints every source and destination Xebra sends on right now |
+| `quote.ts` | Prices a transfer from `from`, `to` and `amount` |
+| `track.ts` | Shows where a transfer is from its burn transaction, optionally waiting until it settles |
+
+None of them builds or signs a transfer. CI typechecks them against the package source.
+
 ## Amounts
 
 Every amount the client sends or receives is a decimal string of USDC with at most six places:

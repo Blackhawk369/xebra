@@ -36,6 +36,7 @@ import { Notice } from "../ui/notice";
 import { useWallets } from "../wallet/wallet-provider";
 import { CHAIN_NAMES } from "./chain-glyph";
 import { ChainPicker, PickerLabel } from "./chain-picker";
+import { CHECK_PENDING, CHECK_STEP } from "./progress-words";
 import { CopyButton } from "./receipt";
 import {
   AddressField,
@@ -697,7 +698,7 @@ function Tracking({
   return (
     <MovingScreen
       lede={`Circle moves it to ${dest.name}. Nothing for you to do.`}
-      steps={["You sign", "Leaves Hyperliquid", "Circle confirms", "They get it"]}
+      steps={["You sign", "Leaves Hyperliquid", CHECK_STEP, "They get it"]}
       done={
         status && (status.state === "delivering" || view?.problem)
           ? 3
@@ -711,7 +712,7 @@ function Tracking({
           : status?.state === "delivering"
             ? `Circle is delivering to ${dest.name}`
             : view && view.step > 1
-              ? "Waiting for Circle to confirm"
+              ? CHECK_PENDING
               : "Hyperliquid is handing it to Circle"
       }
       stuck="Your USDC is not lost. If Circle cannot deliver it, this page links to the claim page, where anyone can finish it."

@@ -2,7 +2,7 @@ import { encodeApprove, encodeDepositForBurnWithHook, encodeWrapperBridge } from
 import { encodeFunctionData } from "viem";
 import { formatUsdc6 } from "../core/amounts.js";
 import type { EvmChain } from "../core/chains/evm.js";
-import { withAttribution } from "../core/tag.js";
+import { withAttribution, xebraCodes } from "../core/tag.js";
 import { XebraError } from "../errors.js";
 import type { TransferStep } from "./types.js";
 
@@ -173,12 +173,14 @@ const ERC20_TRANSFER = [
 
 /**
  * Xebra's flat fee from an EVM chain: a plain USDC `transfer` to Xebra's fee address, signed after
- * the burn. Nothing on chain ties it to the burn; Xebra's own app and API always ask for it.
+ * the burn. Nothing on chain ties it to the burn; Xebra's own app and API always ask for it. Its tag
+ * names `rule`, the fee-table rule that priced it, when given.
  */
 export function buildEvmFeeStep(p: {
   source: EvmChain;
   feeAddress: Hex;
   fee: bigint;
+  rule?: string;
 }): TransferStep {
   if (p.fee <= 0n) throw new RangeError("The fee must be more than zero.");
   if (!/^0x[0-9a-fA-F]{40}$/.test(p.feeAddress)) throw new Error("Not an EVM fee address.");
@@ -196,6 +198,7 @@ export function buildEvmFeeStep(p: {
           functionName: "transfer",
           args: [p.feeAddress, p.fee],
         }),
+        xebraCodes(p.rule),
       ),
       value: "0",
     },

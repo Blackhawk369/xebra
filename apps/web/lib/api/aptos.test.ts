@@ -237,3 +237,113 @@ describe("Aptos in the public API", () => {
     );
   });
 });
+
+describe("What an Aptos transfer asks the wallet to sign, with Xebra's fee", () => {
+  const FEE_ADDRESS = `0x${"fa".repeat(32)}`;
+  const feeAddresses = (aptos: string | null) => ({
+    evm: null,
+    solana: null,
+    sui: null,
+    aptos,
+  });
+  const withFee = (over: Partial<BuildDeps> = {}, aptos: string | null = FEE_ADDRESS) =>
+    svc(over, { feeAddresses: feeAddresses(aptos) });
+  const request = (to: "base" | "stellar", amount = 10_000_000n) => ({
+    from: "aptos" as const,
+    to,
+    amount,
+    sender: SENDER,
+    recipient: to === "stellar" ? STELLAR_RECIPIENT : RECIPIENT,
+  });
+
+  it("returns the burn, then the fee as an aptos_call, in that order", async () => {
+    const { steps, quote } = await withFee().buildTransfer(request("base"));
+    expect(steps.map((s) => [s.id, s.tx.kind])).toEqual([
+      ["burn", "aptos"],
+      ["fee", "aptos_call"],
+    ]);
+    // 0.01 USDC plus 0.01% of 10 USDC.
+    expect(quote.fees.xebra).toBe(11_000n);
+    expect(steps[1]).toEqual({
+      id: "fee",
+      chain: "aptos",
+      description: "Pay Xebra's fee, 0.011 USDC, on Aptos.",
+      tx: {
+        kind: "aptos_call",
+        chainId: 1,
+        function: "0x1::primary_fungible_store::transfer",
+        typeArguments: ["0x1::fungible_asset::Metadata"],
+        functionArguments: [APTOS_CCTP.usdc, FEE_ADDRESS, "11000"],
+      },
+      expiresAt: null,
+    });
+  });
+
+  it("burns the amount minus the fee, so the two add up to what leaves the wallet", async () => {
+    const aptosBuild = vi.fn(async () => BUILT);
+    const { quote, steps } = await withFee({ aptosBuild }).buildTransfer(request("base"));
+    expect(aptosBuild).toHaveBeenCalledWith({
+      sender: SENDER,
+      amount: "9.989",
+      to: "base",
+      recipient: RECIPIENT,
+      maxFee: "20000",
+    });
+    const feeArg = (steps[1]?.tx as { functionArguments: string[] }).functionArguments[2];
+    expect(feeArg).toBe(quote.fees.xebra.toString());
+    expect(9_989_000n + BigInt(feeArg ?? "0")).toBe(10_000_000n);
+  });
+
+  it("ties a forwarded burn to the quote's expiry, and never the fee", async () => {
+    const { steps, quote } = await withFee().buildTransfer(request("base"));
+    expect(steps[0]?.expiresAt).toBe(quote.expiresAt);
+    expect(steps[0]?.description).toContain("Signed after");
+    expect(steps[1]?.expiresAt).toBeNull();
+  });
+
+  it("into Stellar: no Circle fee in the request and a burn that does not expire", async () => {
+    const aptosBuild = vi.fn(async () => BUILT);
+    const { steps } = await withFee({ aptosBuild }).buildTransfer(request("stellar"));
+    expect(aptosBuild).toHaveBeenCalledWith({
+      sender: SENDER,
+      amount: "9.989",
+      to: "stellar",
+      recipient: STELLAR_RECIPIENT,
+    });
+    expect((aptosBuild.mock.calls as unknown[][])[0]?.[0]).not.toHaveProperty("maxFee");
+    expect(steps.map((s) => s.id)).toEqual(["burn", "fee"]);
+    expect(steps[0]?.expiresAt).toBeNull();
+    expect(steps[0]?.description).toContain("Stellar");
+    expect(steps[1]?.expiresAt).toBeNull();
+  });
+
+  it("writes a short fee address in its long form, as an Aptos wallet takes it", async () => {
+    const { steps } = await withFee({}, "0xfa").buildTransfer(request("base"));
+    const args = (steps[1]?.tx as { functionArguments: string[] }).functionArguments;
+    expect(args[1]).toBe(`0x${"0".repeat(62)}fa`);
+  });
+
+  it("is off, rather than free, when the Aptos fee address is not set", async () => {
+    const err = await refusal(withFee({}, null).buildTransfer(request("base")));
+    expect(err.code).toBe("route_unavailable");
+    expect(err.message).toContain("Aptos");
+  });
+
+  it("returns no fee step, and charges nothing, on a build with no fee addresses", async () => {
+    const { steps, quote } = await svc().buildTransfer(request("base"));
+    expect(steps.map((s) => s.id)).toEqual(["burn"]);
+    expect(quote.fees.xebra).toBe(0n);
+  });
+
+  it("asks for at least 1.010101 USDC into Stellar, and says how much", async () => {
+    const s = withFee();
+    const below = await refusal(s.quote({ from: "aptos", to: "stellar", amount: 1_010_100n }));
+    expect(below.code).toBe("amount_below_minimum");
+    expect(below.extra).toEqual({ minimum: 1_010_101n });
+    expect(below.message).toContain("1.010101");
+    const exact = await s.quote({ from: "aptos", to: "stellar", amount: 1_010_101n });
+    expect(exact.quote.minimum).toBe(1_010_101n);
+    // 1.010101 less 0.01 and 0.01% leaves the 1 USDC the relayer completes.
+    expect(exact.quote.recipientGets).toBe(1_000_000n);
+  });
+});

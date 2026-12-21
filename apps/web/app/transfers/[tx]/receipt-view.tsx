@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { CHECK_PENDING, CHECK_STEP } from "../../../components/bridge/progress-words";
 import { DonePass, MovingScreen, chainName } from "../../../components/bridge/send-ui";
 import { getDelivery } from "../../../lib/circle-status";
 import { type Stamp, receiptActions, stampFor } from "../receipt";
@@ -115,7 +116,7 @@ export function ReceiptView({ transfer: t, figures, domain, finish, shareUrl }: 
     stamp === "checking"
       ? "Checking with Circle…"
       : stamp === "moving"
-        ? "Waiting for Circle"
+        ? CHECK_PENDING
         : stamp === "finish"
           ? "Circle could not deliver it. Anyone can finish it from their own wallet."
           : stamp === "signed"
@@ -130,7 +131,7 @@ export function ReceiptView({ transfer: t, figures, domain, finish, shareUrl }: 
       <MovingScreen
         title={title}
         lede={`${figures.sent ? `${figures.sent} ` : ""}from ${from}${to ? ` to ${to}` : ""}, sent ${figures.date}.`}
-        steps={["You approve", `Leaves ${from}`, "Circle confirms", "They get it"]}
+        steps={["You approve", `Leaves ${from}`, CHECK_STEP, "They get it"]}
         done={stamp === "finish" || stamp === "signed" ? 3 : 2}
         nowLine={nowLine}
         stuck="Your USDC is not lost. Once Circle signs a transfer, anyone can finish it from their own wallet; the claim page checks first and says so if it already arrived."

@@ -3,6 +3,15 @@ title: Changelog
 description: What changed in the Xebra API and SDK, newest first.
 ---
 
+## Unreleased
+
+**SDK**, `@xebra/sdk`:
+
+- `checkStellarRecipient(input)` in `@xebra/sdk/core` checks a recipient for a transfer into Stellar
+  and returns an `AddressCheck` like `checkEvmAddress`, `checkSolanaAddress` and `checkSuiAddress`.
+  It accepts a `G...` account or an `M...` exchange deposit address, refuses a `C...` contract, and
+  answers with `STELLAR_RECIPIENT_FORMAT`, the same sentence as xebra.exchange.
+
 ## 0.5.1 (2026-11-30)
 
 **SDK**, `@xebra/sdk`:

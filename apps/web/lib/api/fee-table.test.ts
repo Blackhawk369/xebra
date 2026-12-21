@@ -1,7 +1,7 @@
 import { ZERO_BYTES32 } from "@xebra/cctp-evm";
 import { QuoteSchema, TransferBuildSchema, createXebraClient } from "@xebra/sdk";
 import { APTOS_BURN_SCRIPT, APTOS_CCTP, type TransferStep } from "@xebra/sdk/build";
-import { EVM_CHAINS } from "@xebra/sdk/core";
+import { EVM_CHAINS, feeRuleIn, findAttribution } from "@xebra/sdk/core";
 import { createRebalancer } from "@xebra/sdk/intents";
 import { decodeFunctionData, parseAbi } from "viem";
 import { describe, expect, it, vi } from "vitest";
@@ -152,6 +152,18 @@ function charged(steps: TransferStep[], m: ReturnType<typeof mocks>): bigint {
   throw new Error("no fee in this build");
 }
 
+/**
+ * The fee rule the built transfer names on chain (#297): in the EVM fee's ERC-8021 tag, or in the
+ * Solana burn's memo. Sui and Aptos carry no tag, so `undefined` there.
+ */
+function taggedRule(steps: TransferStep[], m: ReturnType<typeof mocks>): string | null | undefined {
+  const step = steps.find((s) => s.id === "fee");
+  if (step?.tx.kind === "evm") return feeRuleIn(findAttribution(step.tx.data));
+  const solana = m.solanaBurn.mock.calls.at(-1)?.[0]?.fee;
+  if (solana) return solana.rule ?? null;
+  return undefined;
+}
+
 describe("quote and build, priced by the fee table", () => {
   it("charge in the build exactly the fee the quote showed, on every off-contract route", async () => {
     for (const route of ROUTES) {
@@ -166,6 +178,9 @@ describe("quote and build, priced by the fee table", () => {
           expect(fee, what).toBe(shown.quote.fees.xebra);
           expect(built.quote.fees.xebra, what).toBe(shown.quote.fees.xebra);
           expect(built.quote.feeRule, what).toBe(shown.quote.feeRule);
+          // What the chain will record names the same rule (#297).
+          const tagged = taggedRule(built.steps, m);
+          if (tagged !== undefined) expect(tagged, what).toBe(shown.quote.feeRule);
           // The fee never exceeds a tenth of what is sent, and is never zero.
           expect(fee * 10n <= amount, what).toBe(true);
           expect(fee > 0n, what).toBe(true);
@@ -310,6 +325,8 @@ describe("/v1 with and without an API key", () => {
       FEES.evm,
       2_010_000n,
     ]);
+    // The fee's tag names the rule, so the record can total revenue per rule (#297).
+    expect(findAttribution(fee.tx.data)).toEqual(["xebra", "xebra:rebalance-capped"]);
   });
 
   it("without a key, a rebalance build is priced as a transfer, and a fee cap set from the keyed price refuses it", async () => {

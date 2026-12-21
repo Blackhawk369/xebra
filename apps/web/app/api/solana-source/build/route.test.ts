@@ -16,8 +16,11 @@ const SENDER = "DtG5HoH4WKC6HjmdTm4k7PNreyQmB1UmpFfqHMCeNj9y";
 const EVM = "0x140d18eaa68c34c3ca761988f83cf8c395526e1d";
 const G = "GBHC3U6RUUU5NRX7SHZ2XC5HA5JIG364LOMVJLYWM72JFBANWSWYJ7ZV";
 const FEE_OWNER = "2GiJjxVmqSSTL2yfUbVnBBDkTeXEn1DM8QM2ZrRGumte";
-/** Xebra's fee paid to its Solana address: 0.01 plus 0.01% of what is entered. */
-const fee = (amount: bigint) => ({ owner: FEE_OWNER, amount });
+/**
+ * Xebra's fee paid to its Solana address: 0.01 plus 0.01% of what is entered, named in the memo by
+ * the fee rule that priced it (#297).
+ */
+const fee = (amount: bigint) => ({ owner: FEE_OWNER, amount, rule: "default" });
 
 const post = async (body: unknown) => {
   const res = await POST(

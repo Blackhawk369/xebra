@@ -16,6 +16,7 @@ import {
   evmSendsToStellar,
   evmSendsToSui,
   explorerTxUrl,
+  feeRuleFor,
   flatFeeFor,
   formatUsdc6,
   parseUsdc6,
@@ -58,6 +59,7 @@ import { StripeRule } from "../ui/stripe-rule";
 import { useWallets } from "../wallet/wallet-provider";
 import { ChainPicker, PickerLabel } from "./chain-picker";
 import { EvmStellarPanel } from "./evm-stellar-panel";
+import { CHECK_DONE, CHECK_PENDING, CHECK_STEP, STUCK_LEAD } from "./progress-words";
 import { CopyButton, DeliveryStatus, type ReceiptRoute } from "./receipt";
 import { UseMyWallet } from "./recipient-panels";
 import { RouteTrack } from "./route-track";
@@ -653,7 +655,12 @@ export function EvmBridgeForm({
         via: wrapperAddress ? { address: wrapperAddress, maxWrapperFee: priced.fee } : null,
         xebraFee:
           !wrapperAddress && priced.xebraFee > 0n && env.feeAddresses.evm
-            ? { address: env.feeAddresses.evm, amount: priced.xebraFee }
+            ? {
+                address: env.feeAddresses.evm,
+                amount: priced.xebraFee,
+                // The rule `flatFeeFor` priced it with, named in the fee's tag.
+                rule: feeRuleFor({ to: destination.cctpDomainId }).id,
+              }
             : null,
         onStep: (s) => setStep(EVM_STEP_LABEL[s](source.name)),
         // An approval can take minutes on a busy chain; the fee is asked for again after it.
@@ -948,7 +955,7 @@ export function EvmBridgeForm({
         ) : txHash && sent ? (
           <MovingScreen
             lede={`${receiptRoute?.eta ?? ""} Circle moves it to ${sent.destination.name}. Nothing for you to do.`.trim()}
-            steps={["You approve", `Leaves ${source.name}`, "Circle confirms", "They get it"]}
+            steps={["You approve", `Leaves ${source.name}`, CHECK_STEP, "They get it"]}
             done={
               signed
                 ? 3
@@ -962,17 +969,17 @@ export function EvmBridgeForm({
                 ? shownDelivery.state === "forwarding"
                   ? `Circle is delivering to ${sent.destination.name}`
                   : shownDelivery.state === "claimable"
-                    ? "Circle has confirmed it. It needs claiming"
+                    ? `${CHECK_DONE}. It needs claiming`
                     : shownDelivery.state === "failed"
                       ? `Circle could not deliver this to ${sent.destination.name}`
-                      : "Waiting for Circle to confirm"
+                      : CHECK_PENDING
                 : shownDelivery?.status === "unknown"
                   ? "We cannot read Circle's status right now"
-                  : "Waiting for Circle to confirm"
+                  : CHECK_PENDING
             }
             stuck={
               <>
-                Your USDC is not lost. Once Circle confirms it, anyone can finish it on the{" "}
+                {STUCK_LEAD}{" "}
                 <a
                   href={
                     receiptRoute?.claimHref ??
@@ -1019,7 +1026,7 @@ export function EvmBridgeForm({
                 <p>
                   {shownDelivery?.status === "known" && shownDelivery.state === "forwarding"
                     ? `Circle is delivering to ${sent.destination.name}.`
-                    : "Waiting for Circle to attest the transfer."}
+                    : `${CHECK_PENDING}.`}
                 </p>
                 <p className="mt-1.5">
                   You can track or complete the transfer on the{" "}

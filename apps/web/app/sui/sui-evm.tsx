@@ -15,6 +15,7 @@ import type React from "react";
 import { useEffect, useMemo, useState } from "react";
 import { CHAIN_NAMES } from "../../components/bridge/chain-glyph";
 import { ChainPicker, PickerLabel } from "../../components/bridge/chain-picker";
+import { CHECK_PENDING, CHECK_STEP, STUCK_LEAD } from "../../components/bridge/progress-words";
 import { CopyButton, DeliveryStatus } from "../../components/bridge/receipt";
 import { UseMyWallet } from "../../components/bridge/recipient-panels";
 import { SolanaReceiveLine } from "../../components/bridge/send-receiver";
@@ -276,18 +277,17 @@ export function ForwardedProgress({
           ? `Circle could not deliver it to ${destination.name}`
           : known?.state === "claimable"
             ? `Ready to claim on ${destination.name}`
-            : "Waiting for Circle to confirm";
+            : CHECK_PENDING;
 
   return (
     <MovingScreen
       lede={`Circle moves it to ${destination.name}. ${eta} Nothing for you to do.`}
-      steps={["You approve", `Leaves ${sourceName}`, "Circle confirms", "They get it"]}
+      steps={["You approve", `Leaves ${sourceName}`, CHECK_STEP, "They get it"]}
       done={attested ? 3 : 2}
       nowLine={nowLine}
       stuck={
         <>
-          Your USDC is not lost. Once Circle confirms it, anyone can finish it on the{" "}
-          <a href={claimHref}>claim page</a>.
+          {STUCK_LEAD} <a href={claimHref}>claim page</a>.
         </>
       }
     >

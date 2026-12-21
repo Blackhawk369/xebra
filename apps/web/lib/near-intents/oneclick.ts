@@ -142,3 +142,12 @@ export function status(depositAddress: string, depositMemo?: string): Promise<St
   const q = new URLSearchParams({ depositAddress, ...(depositMemo ? { depositMemo } : {}) });
   return call<StatusResponse>(`/v0/status?${q}`);
 }
+
+/** "Here is the transaction that paid this deposit address." Optional to 1Click; it speeds it up. */
+export function submitDeposit(txHash: string, depositAddress: string): Promise<unknown> {
+  return call(
+    "/v0/deposit/submit",
+    { method: "POST", body: JSON.stringify({ txHash, depositAddress }) },
+    10_000,
+  );
+}
