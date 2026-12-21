@@ -138,6 +138,7 @@ export function AmountField({
   label = "You send",
   value,
   onChange,
+  onBlur,
   coin = "USDC",
   error,
   hint,
@@ -148,6 +149,7 @@ export function AmountField({
   label?: string | undefined;
   value: string;
   onChange: (v: string) => void;
+  onBlur?: (() => void) | undefined;
   coin?: string | undefined;
   /** Shown under the field, and marks it. */
   error?: ReactNode | undefined;
@@ -191,6 +193,7 @@ export function AmountField({
           aria-invalid={error ? true : undefined}
           aria-describedby={error ? errId : undefined}
           onChange={(e) => onChange(e.target.value)}
+          onBlur={onBlur}
         />
         <span className="cpick still">
           <CoinLogo coin={coin} />

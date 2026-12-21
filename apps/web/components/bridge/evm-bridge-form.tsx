@@ -79,6 +79,7 @@ import {
   today,
 } from "./send-ui";
 import { type Speed, SpeedPicker } from "./speed-picker";
+import { useDebouncedAmountError } from "./use-debounced-error";
 
 /**
  * Moving USDC between Arc and another EVM chain, or from Arc to Solana, by calling Circle's
@@ -413,6 +414,7 @@ export function EvmBridgeForm({
   const minimumProblem =
     plan && !plan.ok && (plan.kind === "minimum" || plan.kind === "maximum") ? plan.reason : null;
   const amountProblem = amountError ?? minimumProblem;
+  const amountShown = useDebouncedAmountError(amountInput, amountProblem, amount === null);
   const quoteError =
     plan && !plan.ok && plan.kind === "cap"
       ? plan.reason
@@ -1123,7 +1125,8 @@ export function EvmBridgeForm({
                 setAmountInput(v);
                 setSubmitError(null);
               }}
-              error={amountProblem}
+              error={amountShown.shown}
+              onBlur={amountShown.onBlur}
               balance={
                 balance !== null
                   ? {
