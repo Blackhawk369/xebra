@@ -8,23 +8,22 @@
 //! 1. checks the message, and calls Circle's MessageTransmitter, which mints USDC here;
 //! 2. pays the fee named in the hook;
 //! 3. if the hook asks for it, lets the hook's adapter pull the rest and deposit it for the
-//!    beneficiary, inside a `try` that rolls back on any failure;
-//! 4. sends the beneficiary whatever USDC is still here.
+//!    beneficiary. Otherwise sends the beneficiary plain USDC.
+//!
+//! **A deposit happens or nothing does.** There is no `try` around it: if the adapter or vault fails,
+//! gives fewer than `min_shares`, takes less or gives some back, or answers with no share count, the
+//! whole transaction rolls back, the mint included, and the CCTP message stays unused. Submit it
+//! again later, or the beneficiary signs [`XebraArrival::arrive_plain`] to take plain USDC instead.
+//! Nobody else can make that choice. **A contract beneficiary that cannot sign has no plain exit, so
+//! if its deposit keeps failing the transfer is stuck.**
+//!
+//! Without a signature, plain USDC is delivered only where the signed message or the fixed
+//! configuration says so: no deposit in the hook, an amount over `max_action`, deposits switched
+//! off, or an `M` beneficiary. The submitter decides none of these.
 //!
 //! **CCTP has no refund.** A burn that names this contract as `destinationCaller` can only ever be
-//! completed here, so a revert means "not delivered yet", never "money returned". The rule that
-//! follows: after the mint, the one reason to revert is that the beneficiary cannot receive USDC.
-//! That revert undoes the mint too, and the same message can be submitted again once they can.
-//!
-//! **Open: a stranger can force the fallback.** A `try` catches the call-depth limit. By calling
-//! `arrive` through a long chain of contracts, a submitter can make a deposit path deeper than the
-//! mint path fail inside the `try`: the beneficiary gets plain USDC and the message is used up. No
-//! money is lost or taken, but the deposit they signed for does not happen. Proven on testnet.
-//!
-//! A `try` does not catch a transaction that runs out of CPU budget or footprint, so starving those
-//! fails the whole call. That also means an adapter too expensive to ever run would block the
-//! transfer. [`XebraArrival::arrive_plain`] is the way out: the beneficiary, and only they, can
-//! skip the deposit.
+//! completed here, so a revert means "not delivered yet", never "money returned". Every revert after
+//! the mint undoes the mint too.
 //!
 //! No admin, no upgrade and no settings: no address has any power over this contract. An arrival
 //! leaves nothing here, and nothing that is here any other way can ever be moved. **That includes a
@@ -113,6 +112,8 @@ pub enum Error {
     BadConfig = 10,
     /// The message completed but added no USDC here. Nothing was used up.
     NothingMinted = 11,
+    /// The adapter did not take exactly the amount, or reported too few shares. Nothing was minted.
+    DepositFailed = 12,
 }
 
 #[contracttype]
@@ -131,8 +132,8 @@ pub struct Config {
 #[contracttype]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Receipt {
-    /// `deposited`, `delivered` (no deposit was asked for) or `fallback` (one was, and the
-    /// beneficiary got plain USDC instead).
+    /// `deposited`, `delivered` (no deposit was asked for) or `fallback` (one was, and plain USDC
+    /// was delivered: the beneficiary asked, or the message or configuration rules a deposit out).
     pub outcome: Symbol,
     /// USDC minted by this message.
     pub amount: i128,
@@ -245,8 +246,6 @@ fn complete(env: &Env, message: Bytes, attestation: Bytes, plain: bool) -> Resul
         return Err(Error::NothingMinted);
     }
 
-    // ---- From here on, nothing may fail except the final delivery. ----
-
     let fee = pay_fee(env, &usdc, &config, hook.action.as_ref(), amount);
     let net = amount - fee;
 
@@ -255,17 +254,17 @@ fn complete(env: &Env, message: Bytes, attestation: Bytes, plain: bool) -> Resul
     let mut adapter = None;
     if let Some(action) = hook.action.filter(|a| a.kind == Kind::Deposit) {
         let address = AddressPayload::ContractIdHash(action.adapter).to_address(env);
-        outcome = FALLBACK;
         // An M address is a memo on somebody else's account (usually an exchange): shares sent
         // there would be lost to the person meant to have them.
-        if !plain && beneficiary.id().is_none() && net > 0 && net <= config.max_action {
-            let reported = try_deposit(env, &config.usdc, &address, &to, net, action.min_shares);
-            // Judged by the money, not by the answer: an adapter that took nothing deposited
-            // nothing, whatever it returned.
-            if usdc.balance(&this) - before < net {
-                outcome = DEPOSITED;
-                shares = reported;
+        if !plain && beneficiary.id().is_none() && net <= config.max_action {
+            shares = deposit(env, &config.usdc, &address, &to, net, action.min_shares);
+            // Judged by the money as well as the answer.
+            if usdc.balance(&this) != before || shares <= 0 || shares < action.min_shares {
+                return Err(Error::DepositFailed);
             }
+            outcome = DEPOSITED;
+        } else {
+            outcome = FALLBACK;
         }
         adapter = Some(address);
     }
@@ -315,9 +314,10 @@ fn pay_fee(
     }
 }
 
-/// Lets `adapter` pull exactly `amount` from this contract, once, and asks it to deposit it. Any
-/// failure inside rolls the pull back. Returns the shares it reports, or 0.
-fn try_deposit(
+/// Lets `adapter` pull exactly `amount` from this contract, once, and asks it to deposit it.
+/// Deliberately not a `try`: a caught failure is one a submitter could cause (call depth) and so
+/// choose the outcome. Any failure inside takes the whole transaction with it.
+fn deposit(
     env: &Env,
     usdc: &Address,
     adapter: &Address,
@@ -338,10 +338,7 @@ fn try_deposit(
             sub_invocations: vec![env],
         }),
     ]);
-    match AdapterClient::new(env, adapter).try_deposit(&this, beneficiary, &amount, &min_shares) {
-        Ok(Ok(shares)) => shares,
-        _ => 0,
-    }
+    AdapterClient::new(env, adapter).deposit(&this, beneficiary, &amount, &min_shares)
 }
 
 fn contract_id(env: &Env, address: &Address) -> BytesN<32> {

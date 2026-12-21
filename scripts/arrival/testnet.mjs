@@ -68,6 +68,7 @@ const ERRORS = {
   8: "The beneficiary can never be paid.",
   9: "The beneficiary cannot receive USDC yet. Nothing was minted: create the account or add the USDC trustline, then run the same command again.",
   11: "This message added no USDC to the contract. Nothing was used up.",
+  12: "The deposit did not take the USDC and give shares as signed. Nothing was minted: try again later, or the beneficiary can run this with --plain and their own --source.",
 };
 
 const [command, ...rest] = process.argv.slice(2);
@@ -206,34 +207,6 @@ async function attested(arcTx) {
 
 const bytes = (b) => sdk.xdr.ScVal.scvBytes(b);
 
-/**
- * The simulation with its write bytes corrected, and headroom. Every submitter of `arrive` needs
- * this. When the adapter fails and is rolled back, simulation leaves the adapter's and vault's
- * entries out of the write-byte count, but the network charges for them: on testnet it declared
- * 1108 bytes, the network stopped counting at 1116 and rejected the transaction, and the same
- * message with enough budget wrote 1924. So allow for every read-write entry as it stands, on
- * top of what was simulated. It costs under a cent.
- */
-async function withHeadroom(sim) {
-  const data = sim.transactionData.build();
-  const r = data.resources();
-  const rw = r.footprint().readWrite();
-  const { entries } = await server.getLedgerEntries(...rw);
-  // A ledger entry is its data plus 8 bytes (last-modified ledger and extension).
-  const existing = entries.reduce((n, e) => n + e.val.toXDR().length + 8, 0);
-  const more = (n) => Math.ceil(n * 1.1);
-  const writeBytes = more(r.writeBytes() + existing) + 512;
-  const fee = (BigInt(sim.minResourceFee) * 12n) / 10n + BigInt(writeBytes) * 100n;
-  const transactionData = new sdk.SorobanDataBuilder(data)
-    .setResources(
-      more(r.instructions()),
-      more((r.diskReadBytes ?? r.readBytes).call(r)),
-      writeBytes,
-    )
-    .setResourceFee(fee.toString());
-  return { ...sim, transactionData, minResourceFee: fee.toString() };
-}
-
 async function build(source, contractId, method, args) {
   const account = await server.getAccount(source);
   return new sdk.TransactionBuilder(account, { fee: "1000000", networkPassphrase: PASSPHRASE })
@@ -243,6 +216,11 @@ async function build(source, contractId, method, args) {
 }
 
 function explain(error) {
+  // A deposit is not caught, so an adapter's or vault's own error code comes through as it is:
+  // its number can collide with the arrival contract's.
+  if (/contract call failed", ?"?deposit/.test(error)) {
+    return `The deposit failed, so nothing was minted and the message is still unused. Try again later, or the beneficiary can run this with --plain and their own --source. ${error.split("\n")[0]}`;
+  }
   const code = error.match(/Error\(Contract, #(\d+)\)/)?.[1];
   return (ERRORS[code] ? `${ERRORS[code]} ` : "") + error.split("\n")[0];
 }
@@ -295,7 +273,7 @@ async function arrive(arcTx) {
     `simulated: ${resources.instructions()} instructions, ${footprint.readOnly().length}+${footprint.readWrite().length} ledger entries, resource fee ${Number(sim.minResourceFee) / 1e7} XLM`,
   );
   console.log("returns:", plainValue(sim.result.retval));
-  const prepared = sdk.rpc.assembleTransaction(tx, await withHeadroom(sim)).build();
+  const prepared = sdk.rpc.assembleTransaction(tx, sim).build();
   prepared.sign(kp);
   const sent = await server.sendTransaction(prepared);
   if (sent.status !== "PENDING")

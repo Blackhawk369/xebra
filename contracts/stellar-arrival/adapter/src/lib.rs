@@ -2,7 +2,7 @@
 //!
 //! The arrival contract names no vault of its own. A burn's hook names an adapter, the arrival
 //! contract authorises that adapter to pull exactly the arriving amount, and calls `deposit`. If
-//! anything here fails, the whole call is rolled back and the arrival contract delivers plain USDC.
+//! anything here fails, the whole transaction is rolled back and the CCTP message stays unused.
 //!
 //! No admin, no upgrade, no storage beyond the two addresses set at deploy. It holds nothing
 //! between transactions. The vault is run by someone else and may be upgradable.

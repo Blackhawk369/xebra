@@ -16,7 +16,7 @@ use soroban_sdk::xdr;
 use soroban_sdk::{
     address_payload::AddressPayload, contract, contracterror, contractimpl, contracttype,
     panic_with_error, symbol_short, token, Address, Bytes, BytesN, Env, Event as _, IntoVal,
-    String, Symbol, TryFromVal, Val,
+    MuxedAddress, String, Symbol, TryFromVal, Val, Vec as SVec,
 };
 use std::vec;
 use std::vec::Vec;
@@ -99,6 +99,127 @@ impl Forwarder {
 }
 
 // ---------------------------------------------------------------------------
+// The forced-fallback attack: a chain of contracts in front of `arrive`, and a vault deep enough
+// that the deposit runs out of call depth before the mint does
+// ---------------------------------------------------------------------------
+
+#[contract]
+pub struct Hop;
+
+#[contractimpl]
+impl Hop {
+    pub fn __constructor(env: Env, next: Address) {
+        env.storage().instance().set(&symbol_short!("next"), &next);
+    }
+
+    pub fn arrive(env: Env, message: Bytes, attestation: Bytes) -> Val {
+        let next: Address = env
+            .storage()
+            .instance()
+            .get(&symbol_short!("next"))
+            .unwrap();
+        env.invoke_contract(
+            &next,
+            &symbol_short!("arrive"),
+            (message, attestation).into_val(&env),
+        )
+    }
+}
+
+mod deep {
+    use super::*;
+    use soroban_sdk::Vec;
+
+    /// A vault whose deposit goes on through other contracts before the USDC moves, as one with a
+    /// strategy over a lending pool does.
+    #[contract]
+    pub struct DeepVault;
+
+    fn held(env: &Env, id: &Address) -> i128 {
+        env.storage().persistent().get(id).unwrap_or(0)
+    }
+
+    fn pull_through(
+        env: &Env,
+        path: Vec<Address>,
+        asset: Address,
+        from: Address,
+        to: Address,
+        amount: i128,
+    ) {
+        match path.first() {
+            Some(next) => env.invoke_contract::<()>(
+                &next,
+                &symbol_short!("pull"),
+                (path.slice(1..), asset, from, to, amount).into_val(env),
+            ),
+            None => token::Client::new(env, &asset).transfer(&from, &to, &amount),
+        }
+    }
+
+    #[contractimpl]
+    impl DeepVault {
+        pub fn __constructor(env: Env, asset: Address, path: Vec<Address>) {
+            env.storage()
+                .instance()
+                .set(&symbol_short!("asset"), &asset);
+            env.storage().instance().set(&symbol_short!("path"), &path);
+        }
+
+        pub fn deposit(
+            env: Env,
+            amounts_desired: Vec<i128>,
+            _amounts_min: Vec<i128>,
+            from: Address,
+            _invest: bool,
+        ) -> (Vec<i128>, i128, u32) {
+            from.require_auth();
+            let amount = amounts_desired.get(0).unwrap();
+            let asset = env
+                .storage()
+                .instance()
+                .get(&symbol_short!("asset"))
+                .unwrap();
+            let path = env
+                .storage()
+                .instance()
+                .get(&symbol_short!("path"))
+                .unwrap();
+            let this = env.current_contract_address();
+            pull_through(&env, path, asset, from.clone(), this, amount);
+            let now = held(&env, &from) + amount;
+            env.storage().persistent().set(&from, &now);
+            (amounts_desired, amount, 0)
+        }
+
+        pub fn pull(
+            env: Env,
+            path: Vec<Address>,
+            asset: Address,
+            from: Address,
+            to: Address,
+            amount: i128,
+        ) {
+            pull_through(&env, path, asset, from, to, amount);
+        }
+
+        pub fn balance(env: Env, id: Address) -> i128 {
+            held(&env, &id)
+        }
+
+        pub fn transfer(env: Env, from: Address, to: MuxedAddress, amount: i128) {
+            from.require_auth();
+            let to = to.address();
+            let left = held(&env, &from) - amount;
+            assert!(left >= 0);
+            env.storage().persistent().set(&from, &left);
+            let got = held(&env, &to) + amount;
+            env.storage().persistent().set(&to, &got);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
 // Adapters that misbehave
 // ---------------------------------------------------------------------------
 
@@ -117,6 +238,8 @@ pub enum Mode {
     ReturnsGarbage,
     Reenters,
     BurnsBudget,
+    TakesAll,
+    TakesAllNoShares,
 }
 
 #[contracttype]
@@ -169,6 +292,11 @@ impl BadAdapter {
             Mode::ReturnsGarbage => {
                 usdc.transfer(&from, &this, &amount);
                 return String::from_str(&env, "not shares").into_val(&env);
+            }
+            Mode::TakesAll => usdc.transfer(&from, &this, &amount),
+            Mode::TakesAllNoShares => {
+                usdc.transfer(&from, &this, &amount);
+                return 0i128.into_val(&env);
             }
             Mode::Reenters => {
                 XebraArrivalClient::new(&env, &from).arrive(&Bytes::new(&env), &Bytes::new(&env));
@@ -329,6 +457,25 @@ impl World {
             Err(Ok(e)) => Err(e),
             Err(Err(e)) => panic!("host failure: {e:?}"),
         }
+    }
+
+    /// `arrive` fails and changes nothing: the message is unused and nobody was paid.
+    fn refuses(&self, message: &Bytes, nonce: [u8; 32], to: &Address) {
+        let held = self.balance(&self.arrival.address);
+        let got = self.balance(to);
+        assert!(self.arrival.try_arrive(message, &self.ok()).is_err());
+        assert!(!self.nonce_used(nonce));
+        assert_eq!(self.balance(to), got);
+        assert_eq!(self.balance(&self.fee_recipient), 0);
+        assert_eq!(self.balance(&self.arrival.address), held);
+    }
+
+    /// What the beneficiary gets by signing for it themselves.
+    fn take_plain(&self, message: &Bytes) -> Receipt {
+        self.env.mock_all_auths();
+        let got = self.arrival.arrive_plain(message, &self.ok());
+        self.env.set_auths(&[]);
+        got
     }
 
     fn bad_adapter(&self, mode: Mode) -> Address {
@@ -513,44 +660,66 @@ fn a_fast_transfer_counts_what_was_minted_not_what_was_burned() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn an_impossible_minimum_delivers_plain_usdc_in_the_same_transaction() {
+fn an_impossible_minimum_refuses_the_transfer_until_the_beneficiary_takes_plain() {
     let w = World::new();
     let to = w.account(true);
-    let got = w.arrive(&w.message(&w.deposit_hook(&to, &w.adapter, i128::MAX, FEE)));
-    assert_eq!(got, Ok(receipt(FALLBACK, MINTED, FEE, 0)));
-    assert_eq!(w.balance(&to), MINTED - FEE);
+    let message = w.message(&w.deposit_hook(&to, &w.adapter, MINTED, FEE));
+    w.refuses(&message, [7; 32], &to);
     assert_eq!(w.vault.total_supply(), 0);
+
+    assert_eq!(w.take_plain(&message), receipt(FALLBACK, MINTED, FEE, 0));
+    assert_eq!(w.balance(&to), MINTED - FEE);
     w.assert_empty();
 }
 
 #[test]
-fn a_vault_or_adapter_that_fails_in_any_way_delivers_plain_usdc() {
+fn a_deposit_that_fails_or_answers_wrong_in_any_way_refuses_the_whole_transfer() {
     for mode in [
         Mode::Panics,
         Mode::Errors,
         Mode::PullsThenPanics,
+        Mode::TakesNothing,
         Mode::TakesHalf,
+        Mode::GivesHalfBack,
         Mode::TakesTooMuch,
         Mode::TakesTwice,
         Mode::SendsElsewhere,
+        Mode::ReturnsGarbage,
+        Mode::TakesAllNoShares,
         Mode::Reenters,
-        Mode::TakesNothing,
     ] {
         let w = World::new();
         // Money already sitting in the contract must not help an adapter take more.
         w.mint(&w.arrival.address, 5 * MINTED);
         let to = w.account(true);
         let adapter = w.bad_adapter(mode);
-        let got = w.arrive(&w.message(&w.deposit_hook(&to, &adapter, 0, FEE)));
-        assert_eq!(got, Ok(receipt(FALLBACK, MINTED, FEE, 0)), "{mode:?}");
-        assert_eq!(w.balance(&to), MINTED - FEE, "{mode:?}");
+        w.refuses(
+            &w.message(&w.deposit_hook(&to, &adapter, 0, FEE)),
+            [7; 32],
+            &to,
+        );
         assert_eq!(w.balance(&adapter), 0, "{mode:?}");
-        assert_eq!(w.balance(&w.arrival.address), 5 * MINTED, "{mode:?}");
     }
 }
 
 #[test]
-fn an_adapter_that_is_not_one_delivers_plain_usdc() {
+fn fewer_shares_reported_than_signed_for_refuses_even_if_the_adapter_does_not() {
+    let w = World::new();
+    let to = w.account(true);
+    let adapter = w.bad_adapter(Mode::TakesAll);
+    w.refuses(
+        &w.message(&w.deposit_hook(&to, &adapter, 2, FEE)),
+        [7; 32],
+        &to,
+    );
+    assert_eq!(
+        w.arrive(&w.message(&w.deposit_hook(&to, &adapter, 1, FEE))),
+        Ok(receipt(DEPOSITED, MINTED, FEE, 1))
+    );
+}
+
+#[test]
+fn an_adapter_that_is_not_one_refuses_the_transfer_and_plain_still_works() {
     let w = World::new();
     let nothing = Address::generate(&w.env);
     for (nonce, adapter) in [
@@ -565,36 +734,22 @@ fn an_adapter_that_is_not_one_delivers_plain_usdc() {
         let to = w.account(true);
         let mut spec = w.spec();
         spec.nonce = [nonce as u8 + 1; 32];
-        let got = w.arrive(&spec.build(&w.env, &w.deposit_hook(&to, &adapter, 0, FEE)));
-        assert_eq!(got.unwrap().outcome, FALLBACK, "adapter {nonce}");
-        assert_eq!(w.balance(&to), MINTED - FEE, "adapter {nonce}");
+        let message = spec.build(&w.env, &w.deposit_hook(&to, &adapter, 0, FEE));
+        assert!(w.arrival.try_arrive(&message, &w.ok()).is_err(), "{nonce}");
+        assert!(!w.nonce_used(spec.nonce), "{nonce}");
+        assert_eq!(w.take_plain(&message).outcome, FALLBACK, "{nonce}");
+        assert_eq!(w.balance(&to), MINTED - FEE, "{nonce}");
     }
 }
 
 #[test]
-fn usdc_an_adapter_gives_back_goes_on_to_the_beneficiary() {
+fn a_contract_that_cannot_sign_has_no_plain_exit_from_a_failing_deposit() {
     let w = World::new();
-    let to = w.account(true);
-    let adapter = w.bad_adapter(Mode::GivesHalfBack);
-    let got = w.arrive(&w.message(&w.deposit_hook(&to, &adapter, 0, FEE)));
-    let net = MINTED - FEE;
-    assert_eq!(got, Ok(receipt(DEPOSITED, MINTED, FEE, 1)));
-    assert_eq!(w.balance(&adapter), net - net / 2);
-    assert_eq!(w.balance(&to), net / 2);
-    assert_eq!(w.balance(&w.arrival.address), 0);
-}
-
-#[test]
-fn an_adapter_that_answers_nonsense_after_taking_the_money_cannot_lock_the_transfer() {
-    // The adapter named in the signed hook got the money, as signed. What matters is that the
-    // message is still completed and nothing is left here.
-    let w = World::new();
-    let to = w.account(true);
-    let adapter = w.bad_adapter(Mode::ReturnsGarbage);
-    let got = w.arrive(&w.message(&w.deposit_hook(&to, &adapter, 0, FEE)));
-    assert_eq!(got, Ok(receipt(DEPOSITED, MINTED, FEE, 0)));
-    assert_eq!(w.balance(&adapter), MINTED - FEE);
-    w.assert_empty();
+    let to = Address::generate(&w.env);
+    let message = w.message(&w.deposit_hook(&to, &w.adapter, MINTED, FEE));
+    w.refuses(&message, [7; 32], &to);
+    assert!(w.arrival.try_arrive_plain(&message, &w.ok()).is_err());
+    assert!(!w.nonce_used([7; 32]));
 }
 
 #[test]
@@ -683,23 +838,35 @@ fn a_fee_that_cannot_be_paid_is_dropped() {
 
 #[test]
 fn a_beneficiary_who_cannot_receive_usdc_loses_nothing_and_can_retry() {
-    for hook_of in [
-        (|w: &World, to: &Address| w.deliver_hook(to, FEE)) as fn(&World, &Address) -> Bytes,
-        |w, to| w.deposit_hook(to, &w.adapter, i128::MAX, FEE),
-    ] {
-        let w = World::new();
-        let to = w.account(false);
-        let message = w.message(&hook_of(&w, &to));
+    let w = World::new();
+    let to = w.account(false);
+    let message = w.message(&w.deliver_hook(&to, FEE));
 
-        assert_eq!(w.arrive(&message), Err(Error::CannotReceive));
-        assert!(!w.nonce_used([7; 32]), "nothing was minted");
-        assert_eq!(w.balance(&w.fee_recipient), 0, "no fee either");
-        w.assert_empty();
+    assert_eq!(w.arrive(&message), Err(Error::CannotReceive));
+    assert!(!w.nonce_used([7; 32]), "nothing was minted");
+    assert_eq!(w.balance(&w.fee_recipient), 0, "no fee either");
+    w.assert_empty();
 
-        w.trust(&to);
-        assert!(w.arrive(&message).is_ok());
-        assert_eq!(w.balance(&to), MINTED - FEE);
-    }
+    w.trust(&to);
+    assert!(w.arrive(&message).is_ok());
+    assert_eq!(w.balance(&to), MINTED - FEE);
+}
+
+#[test]
+fn taking_plain_after_a_failed_deposit_still_needs_somewhere_to_put_it() {
+    let w = World::new();
+    let to = w.account(false);
+    let message = w.message(&w.deposit_hook(&to, &w.adapter, i128::MAX, FEE));
+
+    w.env.mock_all_auths();
+    let got = w.arrival.try_arrive_plain(&message, &w.ok());
+    w.env.set_auths(&[]);
+    assert_eq!(got.err(), Some(Ok(Error::CannotReceive)));
+    assert!(!w.nonce_used([7; 32]));
+
+    w.trust(&to);
+    assert_eq!(w.take_plain(&message), receipt(FALLBACK, MINTED, FEE, 0));
+    assert_eq!(w.balance(&to), MINTED - FEE);
 }
 
 #[test]
@@ -807,6 +974,66 @@ fn a_message_that_mints_nothing_is_refused_and_not_used_up() {
         assert_eq!(w.arrive(&message), Err(Error::NothingMinted));
         assert!(!w.nonce_used([7; 32]));
     }
+}
+
+/// The stranger chooses how long the chain is. Whatever they choose, what was signed happens in
+/// full, fee and all, or nothing happens. Without the fix, 95 hops delivered plain USDC.
+#[test]
+fn no_chain_of_contracts_can_change_what_arrives_or_skip_the_fee() {
+    let (mut done, mut refused) = (0, 0);
+    for (deposit, hops) in (0..110u32).flat_map(|h| [(true, h), (false, h)]) {
+        let w = World::new();
+        w.env.cost_estimate().disable_resource_limits();
+        let link = |path: &[Address]| {
+            w.env.register(
+                deep::DeepVault,
+                (w.usdc.clone(), SVec::from_slice(&w.env, path)),
+            )
+        };
+        let pool = link(&[]);
+        let strategy = link(&[]);
+        let vault = link(&[strategy, pool]);
+        let adapter = w
+            .env
+            .register(DefindexAdapter, (vault.clone(), w.usdc.clone()));
+        let to = w.account(true);
+        let message = if deposit {
+            w.message(&w.deposit_hook(&to, &adapter, 0, FEE))
+        } else {
+            w.message(&w.deliver_hook(&to, FEE))
+        };
+        let mut outer = w.arrival.address.clone();
+        for _ in 0..hops {
+            outer = w.env.register(Hop, (outer,));
+        }
+
+        let attestation = w.ok();
+        w.env.cost_estimate().budget().reset_unlimited();
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = w.env.try_invoke_contract::<Val, soroban_sdk::Error>(
+                &outer,
+                &symbol_short!("arrive"),
+                (message.clone(), attestation.clone()).into_val(&w.env),
+            );
+        }));
+        w.env.cost_estimate().budget().reset_unlimited();
+
+        let shares = token::Client::new(&w.env, &vault).balance(&to);
+        let got = (shares, w.balance(&to), w.balance(&w.fee_recipient));
+        if w.nonce_used([7; 32]) {
+            let signed = if deposit {
+                (MINTED - FEE, 0, FEE)
+            } else {
+                (0, MINTED - FEE, FEE)
+            };
+            assert_eq!(got, signed, "{hops} hops, deposit {deposit}");
+            done += 1;
+        } else {
+            assert_eq!(got, (0, 0, 0), "{hops} hops, deposit {deposit}");
+            refused += 1;
+        }
+    }
+    assert!(done > 0 && refused > 0, "{done} / {refused}");
 }
 
 #[test]
@@ -1040,6 +1267,8 @@ fn any_mode() -> impl Strategy<Value = Mode> {
         Just(Mode::SendsElsewhere),
         Just(Mode::ReturnsGarbage),
         Just(Mode::Reenters),
+        Just(Mode::TakesAll),
+        Just(Mode::TakesAllNoShares),
     ]
 }
 
@@ -1079,10 +1308,10 @@ fn any_tail() -> impl Strategy<Value = Tail> {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(400))]
 
-    /// Whatever the hook says after the beneficiary, and whatever the adapter does: the message
-    /// completes, or the beneficiary could not have received USDC and nothing was minted.
+    /// Whatever the hook says after the beneficiary, and whatever the adapter does: what was asked
+    /// for happens in full, or nothing is minted, and only for these reasons.
     #[test]
-    fn never_reverts_after_mint_unless_the_beneficiary_cannot_receive(
+    fn an_arrival_completes_in_full_or_uses_up_nothing(
         to in any_to(),
         tail in any_tail(),
         burned in 1u128..2_000_000_000,
@@ -1095,6 +1324,15 @@ proptest! {
             To::NoTrustline => w.account(false),
             To::NoAccount => w.no_account(),
             To::Contract => Address::generate(&w.env),
+        };
+        // Whether the signed hook and the configuration call for a deposit to be attempted.
+        let fee_of = |f: i128| if f > 0 && f <= burned as i128 { f } else { 0 };
+        let asks = match &tail {
+            Tail::Vault { fee, .. } | Tail::Bad { fee, .. } | Tail::Nowhere { fee, .. } => {
+                let paid = if fee_recipient_can_receive { fee_of(*fee) } else { 0 };
+                burned as i128 * 10 - paid <= cap
+            }
+            _ => false,
         };
         let (version, bytes, adapter) = match tail {
             Tail::Garbage(v, t) => (v, t, None),
@@ -1118,9 +1356,14 @@ proptest! {
         );
         let minted = burned as i128 * 10;
 
-        match w.arrive(&message) {
-            Ok(r) => {
+        match w.arrival.try_arrive(&message, &w.ok()) {
+            Ok(Ok(r)) => {
                 prop_assert_eq!(r.amount, minted);
+                if r.outcome == DEPOSITED {
+                    prop_assert_eq!(w.balance(&beneficiary), 0);
+                } else {
+                    prop_assert_eq!(w.balance(&beneficiary), minted - r.fee);
+                }
                 prop_assert!(r.fee >= 0 && r.fee <= minted / 10);
                 prop_assert_eq!(w.balance(&w.arrival.address), 0);
                 // Every unit is with the fee recipient, the beneficiary, or what was signed for.
@@ -1128,10 +1371,13 @@ proptest! {
                     + adapter.map_or(0, |a| w.balance(&a));
                 prop_assert_eq!(w.balance(&w.fee_recipient) + w.balance(&beneficiary) + held, minted);
             }
+            Ok(Err(e)) => return Err(TestCaseError::fail(std::format!("{e:?}"))),
             Err(e) => {
-                prop_assert_eq!(e, Error::CannotReceive);
-                prop_assert!(matches!(to, To::NoTrustline | To::NoAccount));
                 prop_assert!(!w.nonce_used([7; 32]));
+                prop_assert_eq!(w.balance(&w.fee_recipient), 0);
+                prop_assert_eq!(w.balance(&beneficiary), 0);
+                let cannot = matches!(to, To::NoTrustline | To::NoAccount);
+                prop_assert!(asks || (cannot && e == Ok(Error::CannotReceive)), "{e:?}");
             }
         }
     }
