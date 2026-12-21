@@ -10,6 +10,7 @@ import {
 import { describe, expect, it } from "vitest";
 import robots from "../../app/robots";
 import { buildDocs } from "./docs";
+import { faqFor } from "./faq";
 import { articleLd, breadcrumbLd, faqLd, ogImagePath } from "./json-ld";
 import { llmsFullTxt, llmsTxt } from "./llms";
 import { absoluteMarkdown, renderMarkdown } from "./markdown";
@@ -365,6 +366,17 @@ describe("routes from chains other than Stellar and the EVM ones", () => {
     expect(fees?.markdown).toContain("Xebra's fee is 0.02 USDC and 99.98 USDC is burned");
     expect(fees?.description).toContain("from other chains, 0.01 USDC plus 0.01%");
     expect(fees?.description.length).toBeLessThanOrEqual(160);
+  });
+
+  it("says who delivers into Stellar and Sui in the FAQ's answers about waiting", () => {
+    const answer = (q: RegExp) => faqFor(false).find((f) => q.test(f.q))?.a ?? "";
+    for (const a of [answer(/How long/), answer(/does not arrive/)]) {
+      expect(a).toContain("On most chains Circle");
+      expect(a).toMatch(/into Stellar and Sui/i);
+      expect(a).toContain("Xebra's relayer");
+      expect(a).toContain("/claim");
+    }
+    expect(answer(/does not arrive/)).toContain("needs USDC added to their wallet");
   });
 
   it("lists every page in llms.txt, one line per source", () => {
