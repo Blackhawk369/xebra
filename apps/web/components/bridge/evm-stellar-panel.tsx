@@ -378,9 +378,14 @@ export function EvmStellarPanel({
           </a>,
           ...(delivery.hash
             ? [
-                <span key="mint">
+                <a
+                  key="mint"
+                  href={`${destId === "sui" ? "https://suivision.xyz/txblock/" : "https://stellar.expert/explorer/public/tx/"}${delivery.hash}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
                   {destName} transaction {delivery.hash.slice(0, 6)}…{delivery.hash.slice(-4)}
-                </span>,
+                </a>,
               ]
             : []),
         ]}

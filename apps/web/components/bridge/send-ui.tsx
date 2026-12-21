@@ -1078,6 +1078,25 @@ export function DonePass({
               </div>
             ))}
           </dl>
+          {address && (
+            <div className="to">
+              <div className="to-head">
+                <small>To</small>
+                <CopyAddress value={address} />
+              </div>
+              <p className="grp">
+                <Grouped value={address} />
+              </p>
+            </div>
+          )}
+          {details && details.length > 0 && (
+            <ul className="links num">
+              {details.map((d, i) => (
+                // biome-ignore lint/suspicious/noArrayIndexKey: positional
+                <li key={i}>{d}</li>
+              ))}
+            </ul>
+          )}
         </div>
         <div className="tear" />
         <div className="stub">
@@ -1110,17 +1129,6 @@ export function DonePass({
           {share && <p className="foot">{SHARE_NOTE}</p>}
           {/* The sender's own pass only: a public receipt (`actions`) is not theirs to save from. */}
           {!actions && address && to && <SaveReceiver to={to} address={address} />}
-          {details && details.length > 0 && (
-            <details className="more">
-              <summary>Details</summary>
-              <ul className="num">
-                {details.map((d, i) => (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: positional
-                  <li key={i}>{d}</li>
-                ))}
-              </ul>
-            </details>
-          )}
         </div>
       </div>
     </div>

@@ -66,3 +66,14 @@ describe("DonePass: what Share sends", () => {
     expect(none).not.toContain('class="foot">Share');
   });
 });
+
+describe("DonePass: what is in sight", () => {
+  it("shows the whole receiver, in groups, and the transaction links without a fold", () => {
+    const html = pass({
+      details: [createElement("a", { key: "tx", href: "https://example.com/tx" }, "Source tx")],
+    });
+    expect(html.replace(/<[^>]*>/g, "")).toContain(RECEIVER);
+    expect(html).toContain('href="https://example.com/tx"');
+    expect(html).not.toContain("<details");
+  });
+});
