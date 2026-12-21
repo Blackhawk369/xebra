@@ -1,3 +1,4 @@
+import { ERROR_MESSAGES } from "./error-messages";
 import { formatError } from "./format-error";
 
 export type WalletErrorKind =
@@ -118,7 +119,7 @@ export function classifyWalletError(err: unknown): ClassifiedError {
   if (code === 4001 || code === 5000) {
     return {
       kind: "declined",
-      message: "You cancelled in your wallet. Nothing was sent.",
+      message: ERROR_MESSAGES.wallet.declined,
       maybeSent: false,
       raw,
     };
@@ -127,8 +128,7 @@ export function classifyWalletError(err: unknown): ClassifiedError {
   if (code === -32002) {
     return {
       kind: "pending",
-      message:
-        "Your wallet already has a request open. Finish or dismiss it there, then try again.",
+      message: ERROR_MESSAGES.wallet.pending,
       maybeSent: false,
       raw,
     };
@@ -137,7 +137,7 @@ export function classifyWalletError(err: unknown): ClassifiedError {
   if (code === 4902) {
     return {
       kind: "wrong_network",
-      message: "Your wallet is on the wrong network. Switch networks in your wallet and try again.",
+      message: ERROR_MESSAGES.wallet.wrongNetwork,
       maybeSent: false,
       raw,
     };
@@ -146,8 +146,7 @@ export function classifyWalletError(err: unknown): ClassifiedError {
   if (code === 4900 || code === 4901) {
     return {
       kind: "network",
-      message:
-        "Your wallet disconnected from the network. Check your wallet's activity before retrying.",
+      message: ERROR_MESSAGES.wallet.disconnected,
       maybeSent: true,
       raw,
     };
@@ -156,7 +155,7 @@ export function classifyWalletError(err: unknown): ClassifiedError {
   if (code === 4100) {
     return {
       kind: "declined",
-      message: "Your wallet has not authorized this account. Check permissions in your wallet.",
+      message: ERROR_MESSAGES.wallet.unauthorized,
       maybeSent: false,
       raw,
     };
@@ -167,7 +166,7 @@ export function classifyWalletError(err: unknown): ClassifiedError {
     if (pattern.test(raw)) {
       return {
         kind: "timeout",
-        message: "The request timed out. Check your wallet's activity before retrying.",
+        message: ERROR_MESSAGES.wallet.timeout,
         maybeSent: true,
         raw,
       };
@@ -178,8 +177,7 @@ export function classifyWalletError(err: unknown): ClassifiedError {
     if (pattern.test(raw)) {
       return {
         kind: "network",
-        message:
-          "A network error occurred while communicating with the network. Check your wallet's activity before retrying.",
+        message: ERROR_MESSAGES.wallet.network,
         maybeSent: true,
         raw,
       };
@@ -191,7 +189,7 @@ export function classifyWalletError(err: unknown): ClassifiedError {
     if (pattern.test(raw)) {
       return {
         kind: "funds",
-        message: "Your wallet does not have enough funds or gas to complete this transfer.",
+        message: ERROR_MESSAGES.wallet.funds,
         maybeSent: false,
         raw,
       };
@@ -203,7 +201,7 @@ export function classifyWalletError(err: unknown): ClassifiedError {
     if (pattern.test(raw)) {
       return {
         kind: "onchain",
-        message: "The transaction failed on-chain. Nothing was sent.",
+        message: ERROR_MESSAGES.wallet.onchain,
         maybeSent: false,
         raw,
       };
@@ -215,7 +213,7 @@ export function classifyWalletError(err: unknown): ClassifiedError {
     if (pattern.test(raw)) {
       return {
         kind: "popup",
-        message: "You cancelled in your wallet. Nothing was sent.",
+        message: ERROR_MESSAGES.wallet.declined,
         maybeSent: false,
         raw,
       };
@@ -227,7 +225,7 @@ export function classifyWalletError(err: unknown): ClassifiedError {
     if (pattern.test(raw)) {
       return {
         kind: "declined",
-        message: "You cancelled in your wallet. Nothing was sent.",
+        message: ERROR_MESSAGES.wallet.declined,
         maybeSent: false,
         raw,
       };
@@ -237,8 +235,7 @@ export function classifyWalletError(err: unknown): ClassifiedError {
   // Fallback
   return {
     kind: "unknown",
-    message:
-      raw && raw.length < 150 ? raw : "An unexpected wallet error occurred. Please try again.",
+    message: raw && raw.length < 150 ? raw : ERROR_MESSAGES.wallet.unknown,
     maybeSent: false,
     raw,
   };

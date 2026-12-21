@@ -1,3 +1,4 @@
+import { ERROR_MESSAGES } from "./error-messages";
 import { formatError } from "./format-error";
 import { type ClassifiedError, classifyWalletError } from "./wallet-error";
 
@@ -53,9 +54,9 @@ export interface ErrorContext {
 
 /** Where to ask for help. Shown with the copyable details on failures we cannot explain. */
 export const SUPPORT_URL = "https://x.com/xebra_exchange";
-export const SUPPORT_LABEL = "message us on X";
+export const SUPPORT_LABEL = ERROR_MESSAGES.supportLabel;
 
-const ASK_FOR_HELP = "If it keeps happening, copy the technical details below and message us.";
+const ASK_FOR_HELP = ERROR_MESSAGES.askForHelp;
 
 /** The wallet could not be reached at all: missing, locked, or not allowed on this site. */
 const NOT_CONNECTED = [
