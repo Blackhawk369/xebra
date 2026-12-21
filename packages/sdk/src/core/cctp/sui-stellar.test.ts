@@ -254,3 +254,38 @@ describe("stellarBurnRecipient", () => {
     expect(() => stellarBurnRecipient("0x1111111111111111111111111111111111111111")).toThrow();
   });
 });
+
+describe("verifyMessage on the arrival contract", () => {
+  // A real testnet burn from Arc that asked for a deposit, completed by `arrive` on 21 Dec 2026
+  // (transaction 9a4c41b04e0dc889b6d2004c6c25307fbac7058f30280d438f9459c536763556).
+  const message = Buffer.from(
+    "000000010000001a0000001b85297b7381cb3eb062cc5a16ae51b4a4d7fb79ff01602faee67d248bba2e1a030000000000000000000000008fe6b999dc680ccfdd5bf7eb0974218be2542daada6f9ee0786c812344d82817ef19b648b4af120f8bd10bf658e6b99eacff24b8f0c16a5193cd42a276168d2850dfc5f091aafa6bc578e5f6a57f549e6ba026a4000007d0000007d0000000010000000000000000000000003600000000000000000000000000000000000000f0c16a5193cd42a276168d2850dfc5f091aafa6bc578e5f6a57f549e6ba026a400000000000000000000000000000000000000000000000000000000001e848000000000000000000000000001db146715e79bef77a9e7725c4b96089cf0c7db0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000038474342334a584c4a524e58564b544c4c50524d4e4d463548504252454d514a4e545256454c4e4b365754453750454456454f4b4c57574242000000018c8bc93fd8818c4a0b745d5a6cdc23c911300240ca3eddeb921c3fc306e1fdfe0000000000000000000000000000000000000000000000000000000000018e70",
+    "hex",
+  );
+  const arrivalContract = "CDYMC2SRSPGUFITWC2GSQUG7YXYJDKX2NPCXRZPWUV7VJHTLUATKJMPS";
+  const opts = {
+    tokenMessenger: "CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP",
+    sources: [26],
+  };
+
+  it("accepts it when the contract is named, though action bytes follow the address", () => {
+    expect(verifyMessage(message, { ...opts, arrivalContract })).toEqual({
+      amount: 2_000_000n,
+      recipient: "GCB3JXLJRNXVKTLLPRMNMF5HPBREMQJNTRVELNK6WTE7PEDVEOKLWWBB",
+      sourceDomain: 26,
+      arrival: true,
+    });
+  });
+
+  it("refuses it when the contract is not named, so nothing sends mint_and_forward for it", () => {
+    expect(() => verifyMessage(message, opts)).toThrow(/does not mint to the CctpForwarder/);
+  });
+
+  it("refuses one that anyone could complete", () => {
+    const open = Buffer.from(message);
+    open.fill(0, 108, 140);
+    expect(() => verifyMessage(open, { ...opts, arrivalContract })).toThrow(
+      /destinationCaller is not the arrival contract/,
+    );
+  });
+});

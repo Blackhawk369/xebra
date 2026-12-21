@@ -1321,14 +1321,19 @@ export function createService(deps: Deps, now: () => number = Date.now) {
     }
     const circleState = String(answer.state ?? "unknown");
     if (circleState !== "complete" || typeof answer.refusal === "string") return null;
+    // Only `arrive` completes a burn for the arrival contract: /claim and the relayer cannot.
+    const arrival = answer.arrival === true;
     const status: TransferStatus = {
-      state: answer.delivered === true ? "delivered" : "needs_claim",
+      state: answer.delivered === true ? "delivered" : arrival ? "pending" : "needs_claim",
       chain,
       tx,
       deliveryTx: null,
-      reason: null,
+      reason:
+        arrival && answer.delivered !== true
+          ? "This transfer goes through Xebra's arrival contract and has not been completed there yet."
+          : null,
       claimUrl:
-        answer.delivered === true
+        answer.delivered === true || arrival
           ? null
           : `${deps.siteUrl}/claim?tx=${tx}&src=${EVM_CHAINS[chain].cctpDomainId}`,
       circleState,

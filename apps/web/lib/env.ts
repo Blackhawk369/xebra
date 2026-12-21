@@ -73,6 +73,7 @@ const RAW = {
   NEXT_PUBLIC_EVM_TO_SOLANA: process.env.NEXT_PUBLIC_EVM_TO_SOLANA,
   NEXT_PUBLIC_EVM_TO_STELLAR: process.env.NEXT_PUBLIC_EVM_TO_STELLAR,
   NEXT_PUBLIC_EVM_TO_SUI: process.env.NEXT_PUBLIC_EVM_TO_SUI,
+  STELLAR_ARRIVAL_CONTRACT_ID: process.env.STELLAR_ARRIVAL_CONTRACT_ID,
   NEXT_PUBLIC_STELLAR_SENDS_TO: process.env.NEXT_PUBLIC_STELLAR_SENDS_TO,
   NEXT_PUBLIC_STELLAR_TO_SUI: process.env.NEXT_PUBLIC_STELLAR_TO_SUI,
   NEXT_PUBLIC_HYPERLIQUID_SOURCE: process.env.NEXT_PUBLIC_HYPERLIQUID_SOURCE,
@@ -185,6 +186,11 @@ export const env = {
     evmToStellar: parseEvmToStellar(optional("NEXT_PUBLIC_EVM_TO_STELLAR")),
     evmToSui: parseEvmToSui(optional("NEXT_PUBLIC_EVM_TO_SUI")),
   },
+  /**
+   * The arrival contract (`contracts/stellar-arrival`), so a burn that mints to it is recognised
+   * when its status is asked. Server only; unset until it is deployed.
+   */
+  stellarArrivalContractId: optional("STELLAR_ARRIVAL_CONTRACT_ID"),
   /**
    * The EVM chains other than Arc that Stellar may send to, through the wrapper: a comma-separated
    * list of chain names, or `all`. Absent means none.

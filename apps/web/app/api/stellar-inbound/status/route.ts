@@ -1,7 +1,11 @@
 import { formatUsdcAmount, verifyMessage } from "@xebra/sdk/core";
 import { env } from "../../../../lib/env";
 import { readAttestation } from "../../../../lib/sui-stellar/attestation";
-import { mintState, stellarInboundSources } from "../../../../lib/sui-stellar/stellar-side";
+import {
+  arrivalState,
+  mintState,
+  stellarInboundSources,
+} from "../../../../lib/sui-stellar/stellar-side";
 
 /**
  * Where a burn into Stellar is, from any source the relayer completes (`stellarInboundSources`):
@@ -41,13 +45,25 @@ export async function GET(request: Request): Promise<Response> {
       const burn = verifyMessage(Buffer.from(att.message.replace(/^0x/, ""), "hex"), {
         tokenMessenger: env.cctpTokenMessengerId,
         sources: [src],
+        ...(env.stellarArrivalContractId ? { arrivalContract: env.stellarArrivalContractId } : {}),
       });
-      const mint = await mintState(att, burn.recipient);
+      const mint =
+        burn.arrival && env.stellarArrivalContractId
+          ? await arrivalState(att, env.stellarArrivalContractId)
+          : await mintState(att, burn.recipient);
+      // Neither delivered nor open: say so, so nobody is sent to claim a transfer that may be done.
+      if (burn.arrival && mint === "unknown") {
+        return Response.json(
+          { state: "unknown", reason: "Stellar did not answer" },
+          { status: 502 },
+        );
+      }
       return Response.json({
         state: "complete",
         delivered: mint === "delivered",
         recipient: burn.recipient,
         amount: formatUsdcAmount(burn.amount),
+        ...(burn.arrival ? { arrival: true } : {}),
       });
     } catch (err) {
       // Attested, but not a transfer the Stellar side would complete (another destination).

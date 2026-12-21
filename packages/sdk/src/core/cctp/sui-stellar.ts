@@ -27,6 +27,18 @@ export const STELLAR_CCTP_FORWARDER = "CBZL2IH7F6BIDAA3WBNXYKIXSATJGMSW7K5P5MJ6S
 
 const HOOK_HEADER = 32;
 
+/**
+ * The beneficiary in an arrival contract's hook (`contracts/stellar-arrival/src/parse.rs`): the same
+ * header as the forwarder's, a 56 or 69 character address, then the action. The action bytes follow
+ * the address, so the declared length is the address's alone, not the rest of the hook.
+ */
+function arrivalBeneficiary(hook: Buffer): string {
+  if (hook.length <= HOOK_HEADER) throw new Error("missing forwarding hook");
+  const end = HOOK_HEADER + hook.readUInt32BE(28);
+  if (end > hook.length) throw new Error("hook length does not match");
+  return hook.subarray(HOOK_HEADER, end).toString("utf8");
+}
+
 /** The forwarder's contract id as the 32 bytes a Sui `address` argument carries. */
 export function forwarderAsSuiAddress(forwarder: string = STELLAR_CCTP_FORWARDER): string {
   return `0x${Buffer.from(StrKey.decodeContract(forwarder)).toString("hex")}`;
@@ -144,16 +156,26 @@ export interface VerifiedBurn {
   sourceDomain: number;
   /** The Stellar address the forwarder will pay, read from the hook data and nowhere else. */
   recipient: string;
+  /** Set when the burn mints to the arrival contract, which only `arrive` can complete. */
+  arrival?: true;
 }
 
 /**
  * Refuses anything that is not a USDC burn from an allowed chain (`sources`, Sui unless told
  * otherwise), aimed at Stellar's token messenger, minting to our forwarder, with a well-formed hook.
  * Returns the recipient the forwarder will actually pay.
+ *
+ * Name `arrivalContract` to also accept a burn that mints to it, which the result marks `arrival`.
+ * Leave it out wherever the next step is `mint_and_forward`: that call cannot complete one.
  */
 export function verifyMessage(
   message: Uint8Array,
-  opts: { tokenMessenger: string; forwarder?: string; sources?: readonly number[] },
+  opts: {
+    tokenMessenger: string;
+    forwarder?: string;
+    sources?: readonly number[];
+    arrivalContract?: string;
+  },
 ): VerifiedBurn {
   const p = parseMessage(message);
   const forwarder = opts.forwarder ?? STELLAR_CCTP_FORWARDER;
@@ -172,20 +194,37 @@ export function verifyMessage(
   ) {
     throw new Error("addressed to a different token messenger");
   }
-  if (!p.mintRecipient.equals(Buffer.from(StrKey.decodeContract(forwarder)))) {
+  const arrivalBytes = opts.arrivalContract
+    ? Buffer.from(StrKey.decodeContract(opts.arrivalContract))
+    : null;
+  const arrival = arrivalBytes !== null && p.mintRecipient.equals(arrivalBytes);
+  if (!arrival && !p.mintRecipient.equals(Buffer.from(StrKey.decodeContract(forwarder)))) {
     throw new Error("does not mint to the CctpForwarder");
   }
-  // The forwarder (every burn since the fix) or, from Sui only, zero (burns made before the fix,
-  // still finishable). Anything else and mint_and_forward would fail after we had paid for it.
-  const forwarderCaller = Buffer.from(StrKey.decodeContract(forwarder));
-  const openAllowed = p.sourceDomain === SUI_DOMAIN;
-  if (
-    !p.destinationCaller.equals(forwarderCaller) &&
-    !(openAllowed && p.destinationCaller.equals(Buffer.alloc(32)))
-  ) {
-    throw new Error("destinationCaller is neither the CctpForwarder nor open");
+  if (arrivalBytes && arrival) {
+    // A zero caller would let anyone mint into the contract, where the USDC could never be moved.
+    if (!p.destinationCaller.equals(arrivalBytes)) {
+      throw new Error("destinationCaller is not the arrival contract");
+    }
+  } else {
+    // The forwarder (every burn since the fix) or, from Sui only, zero (burns made before the fix,
+    // still finishable). Anything else and mint_and_forward would fail after we had paid for it.
+    const forwarderCaller = Buffer.from(StrKey.decodeContract(forwarder));
+    const openAllowed = p.sourceDomain === SUI_DOMAIN;
+    if (
+      !p.destinationCaller.equals(forwarderCaller) &&
+      !(openAllowed && p.destinationCaller.equals(Buffer.alloc(32)))
+    ) {
+      throw new Error("destinationCaller is neither the CctpForwarder nor open");
+    }
   }
   if (p.amount <= 0n) throw new Error("zero amount");
+
+  if (arrival) {
+    const recipient = arrivalBeneficiary(p.hookData);
+    if (!isStellarRecipient(recipient)) throw new Error("hook does not name a Stellar address");
+    return { amount: p.amount, recipient, sourceDomain: p.sourceDomain, arrival: true };
+  }
 
   const hook = p.hookData;
   if (hook.length <= HOOK_HEADER) throw new Error("missing forwarding hook");
