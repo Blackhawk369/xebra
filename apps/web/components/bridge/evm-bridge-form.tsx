@@ -69,6 +69,7 @@ import {
   AmountField,
   CoinLogo,
   DonePass,
+  LeaveLine,
   MovingScreen,
   ReviewScreen,
   SendBody,
@@ -1004,6 +1005,11 @@ export function EvmBridgeForm({
               </a>
               <CopyButton value={txHash} label="transaction hash" />
             </p>
+            {/* Circle's Forwarding Service mints on these routes; nothing here takes part in it. */}
+            <LeaveLine>
+              Safe to close this tab: Circle delivers it without this page. To check on it later,
+              look up the transaction above on the claim page.
+            </LeaveLine>
             {shownDelivery &&
               (shownDelivery.status === "unknown" ||
                 shownDelivery.state === "failed" ||

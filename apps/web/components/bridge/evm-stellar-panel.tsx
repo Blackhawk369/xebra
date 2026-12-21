@@ -28,6 +28,7 @@ import {
   AmountField,
   CoinLogo,
   DonePass,
+  LeaveLine,
   MovingScreen,
   ReviewScreen,
   SendCta,
@@ -347,6 +348,11 @@ export function EvmStellarPanel({
         <a className="second mt-3" href={claimHref(sent.tx)}>
           Claim it on {to.name}
         </a>
+        {/* No relayer runs for these routes (the effect below returns early when `to` is set). */}
+        <LeaveLine>
+          Safe to close this tab: nothing on this page finishes it. They claim it on {to.name} from
+          the claim page whenever they are ready, with the transaction above.
+        </LeaveLine>
       </MovingScreen>
     );
   }
@@ -403,6 +409,18 @@ export function EvmStellarPanel({
         }
       >
         {txLine(sent.tx)}
+        {delivery.kind !== "stuck" && (
+          // Only this page asks Xebra's relayer to finish (the 20-second loop above); nothing
+          // carries on once it is closed, but the mint can still be done by hand at /claim.
+          <LeaveLine>
+            Keep this tab open until it lands: this page is what asks Xebra to finish it on{" "}
+            {destName}. If you close it, the USDC is not lost: finish it on the{" "}
+            <a href={claimHref(sent.tx)} className="underline underline-offset-2">
+              claim page
+            </a>{" "}
+            with your own {destName} wallet, using the transaction above.
+          </LeaveLine>
+        )}
         {delivery.kind === "stuck" && (
           <Notice tone="alarm" title="The mint needs a hand" className="mt-3">
             {sui
