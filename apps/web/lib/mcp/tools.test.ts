@@ -465,7 +465,12 @@ describe("create_transfer_link into Stellar and Sui", () => {
   );
 
   it.each([
-    ["a Stellar address that is misspelt", "stellar", `${STELLAR_RECIPIENT.slice(0, -1)}A`, "base"],
+    [
+      "a Stellar address that is misspelt",
+      "stellar",
+      `${STELLAR_RECIPIENT.slice(0, -1)}${STELLAR_RECIPIENT.endsWith("A") ? "B" : "A"}`,
+      "base",
+    ],
     ["an EVM address for Stellar", "stellar", RECIPIENT, "base"],
     ["a Soroban contract (C...) for Stellar", "stellar", `C${STELLAR_RECIPIENT.slice(1)}`, "base"],
     ["a Sui address one character short", "sui", SUI_ADDRESS_OK.slice(0, -1), "base"],
