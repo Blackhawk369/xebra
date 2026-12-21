@@ -1425,6 +1425,15 @@ main:has(.xs-screen) .xs-recent {
   font-weight: 600;
   letter-spacing: -0.015em;
 }
+.xs .qr-video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 3 / 4;
+  max-height: 55dvh;
+  object-fit: cover;
+  border-radius: 16px;
+  background: var(--field);
+}
 .xs .sheet-addr {
   margin-top: 6px;
   padding: 14px;
