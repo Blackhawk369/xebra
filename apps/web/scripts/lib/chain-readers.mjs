@@ -288,10 +288,10 @@ function fromJsonScVal(v) {
 }
 
 /**
- * The Xebra contract rows in one Stellar transaction, read from its ledger through an archive RPC
- * (Horizon no longer serves transaction meta, and a plain RPC keeps only seven days).
+ * One Stellar transaction's contract events, read from its ledger through an archive RPC (Horizon
+ * no longer serves transaction meta, and a plain RPC keeps only seven days).
  */
-export async function stellarArchiveRows(txHash, ledger) {
+async function stellarLedgerEvents(txHash, ledger) {
   const res = await rpc(STELLAR_ARCHIVE_RPC, "getLedgers", {
     startLedger: Number(ledger),
     pagination: { limit: 1 },
@@ -307,7 +307,15 @@ export async function stellarArchiveRows(txHash, ledger) {
     ...(apply.operations ?? []).flatMap((op) => op.events ?? []),
     ...(apply.soroban_meta?.events ?? []),
   ];
-  const at = new Date(Number(l.ledgerCloseTime) * 1000).toISOString();
+  return { events, at: new Date(Number(l.ledgerCloseTime) * 1000).toISOString() };
+}
+
+const stellarTxEvents = async (txHash, ledger) =>
+  (await stellarLedgerEvents(txHash, ledger)).events;
+
+/** The Xebra contract rows in one Stellar transaction. */
+export async function stellarArchiveRows(txHash, ledger) {
+  const { events, at } = await stellarLedgerEvents(txHash, ledger);
   return events
     .filter(
       (e) =>
@@ -414,6 +422,24 @@ export async function suiBurnBySender(sender, amount, before) {
   return best;
 }
 
+/** What completes a transfer into Stellar: Circle's two calls, and the arrival contract's two. */
+const ARRIVAL_CALLS = ["arrive", "arrive_plain"];
+const STELLAR_MINT_CALLS = ["mint_and_forward", "receive_message", ...ARRIVAL_CALLS];
+
+/**
+ * What the arrival contract `contract` said it did, from its `arrived` event in a transaction's
+ * events (as an RPC's `xdrFormat: "json"` returns them). `outcome` is `deposited`, `delivered` or
+ * `fallback`; `fee` and `shares` are in 7-decimal units. Null when there is no such event.
+ */
+export function arrivalFromEvents(events, contract) {
+  const e = events.find(
+    (e) => e.contract_id === contract && e.body?.v0?.topics?.[0]?.symbol === "arrived",
+  );
+  if (!e) return null;
+  const { outcome, fee, shares } = fromJsonScVal(e.body.v0.data);
+  return { outcome, fee, shares };
+}
+
 /**
  * Transfers into Stellar whose mint one of Xebra's relayer accounts signed. `cursors` maps each
  * relayer to the paging token of the last operation read. A Sui source is joined to its burn; any
@@ -432,7 +458,7 @@ export async function stellarRelayedTransfers(
       const [, fn, message] = op.parameters ?? [];
       if (fn?.type !== "Sym" || message?.type !== "Bytes") continue;
       const name = scValToNative(xdr.ScVal.fromXDR(fn.value, "base64"));
-      if (name !== "mint_and_forward" && name !== "receive_message") continue;
+      if (!STELLAR_MINT_CALLS.includes(name)) continue;
       const m = parseCctpMessage(scValToNative(xdr.ScVal.fromXDR(message.value, "base64")));
       // Skipped, not thrown: a throw keeps the old cursor, so every later run would stop here too.
       if (!m) {
@@ -443,6 +469,14 @@ export async function stellarRelayedTransfers(
       const source = DOMAINS[m.sourceDomain] ?? `domain-${m.sourceDomain}`;
       const burn =
         source === "sui" ? await suiBurnBySender(m.messageSender, m.amount, op.created_at) : null;
+      let arrival = null;
+      if (ARRIVAL_CALLS.includes(name)) {
+        // A paging token's high 32 bits are the ledger the operation is in.
+        const ledger = Number(BigInt(op.paging_token) >> 32n);
+        const contract = scValToNative(xdr.ScVal.fromXDR(op.parameters[0].value, "base64"));
+        arrival = arrivalFromEvents(await stellarTxEvents(op.transaction_hash, ledger), contract);
+        if (!arrival) warn(`stellar relayer: ${op.transaction_hash} has no arrival event`);
+      }
       found.push({
         id: burn ? `${source}:${burn.digest}` : `stellar-mint:${op.transaction_hash}`,
         source,
@@ -455,8 +489,17 @@ export async function stellarRelayedTransfers(
         sender: m.messageSender,
         domain: 27,
         amount: usdc(m.amount),
-        xebraFee: null,
+        // The arrival contract takes Xebra's fee itself, so its event says what was paid.
+        xebraFee: arrival ? usdc(arrival.fee, 7) : null,
         circleFee: usdc(m.feeExecuted),
+        ...(arrival
+          ? {
+              arrival: {
+                outcome: arrival.outcome,
+                shares: arrival.outcome === "deposited" ? String(arrival.shares) : null,
+              },
+            }
+          : {}),
       });
     }
   }
