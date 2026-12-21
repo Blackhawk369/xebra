@@ -92,6 +92,15 @@ describe("the hub pages", () => {
     }
   });
 
+  it("say how to send to an exchange that needs a memo", () => {
+    const markdown = page("/usdc-to-stellar").markdown;
+    expect(markdown).toContain("starting with M works as it is");
+    expect(markdown).toContain('numeric memo ID, paste the address and type the number under "Add');
+    expect(markdown).toContain("A text memo cannot be carried yet");
+    expect(markdown).toContain("send a small amount first");
+    expect(markdown).not.toContain("no field for a memo");
+  });
+
   it("follow the contract: a destination it has not committed is not offered from Stellar", () => {
     const markdown = page("/usdc-from-stellar").markdown;
     expect(markdown).toContain("/bridge/stellar-to-base");

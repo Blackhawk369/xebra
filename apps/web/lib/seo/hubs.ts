@@ -126,7 +126,7 @@ function toStellar({ ids, routes, has, evm }: Ends): Written {
   const faq: Faq[] = [
     {
       q: "Can I send straight to an exchange?",
-      a: "Yes, if the exchange gives you a Stellar deposit address starting with M. Xebra has no field for a memo, so do not send to a deposit address that needs one: send to your own Stellar wallet first, then forward it to the exchange with the memo. Whether an exchange credits a deposit that arrives this way is up to the exchange, so send a small amount first.",
+      a: 'Yes. An exchange deposit address starting with M works as it is. If the exchange gives you a G... address and a numeric memo ID, paste the address and type the number under "Add a memo (needed for exchanges)". A text memo cannot be carried yet, so send to your own Stellar wallet first, then forward it to the exchange with the memo. Whether an exchange credits a deposit that arrives this way is up to the exchange, so send a small amount first.',
     },
     {
       q: "Can I send from MetaMask?",
