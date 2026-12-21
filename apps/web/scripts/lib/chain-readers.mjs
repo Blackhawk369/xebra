@@ -341,9 +341,20 @@ export async function stellarAccountTransfers(account) {
   return { found, created };
 }
 
-/** A CCTP v2 message, as Stellar's `receive_message` and `mint_and_forward` take it. */
+/**
+ * The 148-byte header plus the burn body up to the end of `messageSender` (body bytes 100 to 132),
+ * the last field read unconditionally.
+ */
+export const CCTP_MESSAGE_MIN_BYTES = 148 + 132;
+
+/**
+ * A CCTP v2 message, as Stellar's `receive_message` and `mint_and_forward` take it, or null when it
+ * is too short to hold the fields read. Read short, the fixed offsets throw or return a wrong
+ * amount and an empty sender instead of failing.
+ */
 export function parseCctpMessage(bytes) {
   const b = Buffer.from(bytes);
+  if (b.length < CCTP_MESSAGE_MIN_BYTES) return null;
   const body = b.subarray(148);
   const word = (buf, at) => BigInt(`0x${buf.subarray(at, at + 32).toString("hex")}`);
   return {
@@ -408,7 +419,10 @@ export async function suiBurnBySender(sender, amount, before) {
  * relayer to the paging token of the last operation read. A Sui source is joined to its burn; any
  * other source is shown by its Stellar mint.
  */
-export async function stellarRelayedTransfers(cursors = {}) {
+export async function stellarRelayedTransfers(
+  cursors = {},
+  { warn = (m) => console.warn(`WARNING: ${m}`) } = {},
+) {
   const found = [];
   const next = { ...cursors };
   for (const relayer of STELLAR_RELAYERS) {
@@ -420,6 +434,11 @@ export async function stellarRelayedTransfers(cursors = {}) {
       const name = scValToNative(xdr.ScVal.fromXDR(fn.value, "base64"));
       if (name !== "mint_and_forward" && name !== "receive_message") continue;
       const m = parseCctpMessage(scValToNative(xdr.ScVal.fromXDR(message.value, "base64")));
+      // Skipped, not thrown: a throw keeps the old cursor, so every later run would stop here too.
+      if (!m) {
+        warn(`stellar relayer: skipped ${op.transaction_hash}, its CCTP message is too short`);
+        continue;
+      }
       if (m.destinationDomain !== 27) continue;
       const source = DOMAINS[m.sourceDomain] ?? `domain-${m.sourceDomain}`;
       const burn =
