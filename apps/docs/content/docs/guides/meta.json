@@ -6,6 +6,7 @@
     "send-from-stellar",
     "send-from-evm",
     "fund-arc-from-eurc",
+    "send-from-solana",
     "send-from-aptos",
     "withdraw-from-hyperliquid",
     "sui-to-stellar",
