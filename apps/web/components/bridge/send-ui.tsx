@@ -16,6 +16,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useReducer,
   useRef,
   useState,
 } from "react";
@@ -23,6 +24,7 @@ import { friendlyAddressError, receiverRefusal } from "../../lib/address-family"
 import { coinDisplay } from "../../lib/coins";
 import { formatShortDate } from "../../lib/format-locale";
 import { canReadClipboard, readPastedAddress } from "../../lib/paste-address";
+import { looksLikePaymentLink, readPaymentLink } from "../../lib/payment-link";
 import { addressGroups, shortFigure, splitFigure } from "../../lib/send-format";
 import { memoOf } from "../../lib/stellar-memo";
 import { useFlash } from "../../lib/use-flash";
@@ -38,6 +40,10 @@ import {
   SendHold,
   StellarMemo,
   SwitchChain,
+  forgetLinkNotes,
+  keepLinkNotes,
+  linkNotesFor,
+  rememberLinkMemo,
   useEchoReceiver,
   useMismatch,
   useSavedReceiver,
@@ -262,9 +268,37 @@ export function AddressField({
       t.style.height = `${t.scrollHeight}px`;
     }
   }, [value]);
+  // Why the last pasted payment link was refused, shown while the field it emptied stays empty.
+  const [refusedLink, setRefusedLink] = useState<string | null>(null);
+  // The same address pasted from another link changes no value, but its notes may differ.
+  const [, redraw] = useReducer((n: number) => n + 1, 0);
   const read = value.trim() !== "" && !editing;
   /** Typed, picked from the saved names, or pasted: it all lands here, so the same checks run. */
-  const change = (text: string) => onChange(text.replace(/\s+/g, ""));
+  const change = (text: string) => {
+    setPasteNote(null);
+    if (looksLikePaymentLink(text)) {
+      // A pasted link gives its recipient, never its amount: the notes say the rest.
+      const r = readPaymentLink(text.replace(/\s+/g, ""));
+      if (!r.ok) {
+        // The old address must not stay ready to send after a link that was not taken.
+        forgetLinkNotes();
+        setRefusedLink(r.error);
+        // The field grew to fit the link while it was in it.
+        if (area.current) area.current.style.height = "auto";
+        onChange("");
+        return;
+      }
+      if (r.memo) rememberLinkMemo(r.address, r.memo.base, r.memo.id);
+      keepLinkNotes(r.address, r.notes);
+      setRefusedLink(null);
+      redraw();
+      onChange(r.address);
+      return;
+    }
+    forgetLinkNotes();
+    setRefusedLink(null);
+    onChange(text.replace(/\s+/g, ""));
+  };
   const paste = async () => {
     const pasted = await readPastedAddress(navigator);
     if (pasted.ok) change(pasted.text);
@@ -274,7 +308,10 @@ export function AddressField({
   const saved = useSavedReceiver(receiver?.to ?? "", value);
   useEchoReceiver(receiver?.to, value);
   const refusal = receiver ? receiverRefusal(value, receiver.to) : null;
+  const refused = value.trim() === "" ? refusedLink : null;
+  const linkNotes = linkNotesFor(value.trim());
   const error =
+    refused ??
     refusal ??
     mismatch?.text ??
     (receiver?.error ? friendlyAddressError(receiver.error, chainName(receiver.to)) : null);
@@ -341,6 +378,15 @@ export function AddressField({
         <p className="err" id={errId} role="alert">
           {error}
         </p>
+      )}
+      {linkNotes.length > 0 && (
+        <div aria-live="polite">
+          {linkNotes.map((note) => (
+            <p className="hint" key={note}>
+              {note}
+            </p>
+          ))}
+        </div>
       )}
       <AutoTo address={value} receiver={receiver} disabled={disabled} />
       {receiver?.to === "stellar" && (
