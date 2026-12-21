@@ -82,7 +82,7 @@ function flatExample(domain: number): string {
 /** What Solana asks for a burn: the message account's rent and the network fee, as the form measured. */
 const SOLANA_BURN_COST = "about 0.0035 SOL";
 
-const flatRule = "0.01 USDC plus 0.01% of the amount";
+export const flatRule = "0.01 USDC plus 0.01% of the amount";
 const wrapperRule = `${FEES.bps / 100}% of the amount, at least ${FEES.minFeeUsdc} USDC`;
 const stellarLimits = `${FEES.minTransferUsdc} to ${FEES.stellarMaxTransferUsdc} USDC per transfer (as of ${FEES.asOf})`;
 

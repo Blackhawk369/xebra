@@ -1,9 +1,9 @@
-import { EVM_CHAINS, isEvmChainId } from "@xebra/sdk/core";
+import { EVM_CHAINS, flatFeeFor, isEvmChainId } from "@xebra/sdk/core";
 import { API_URL, DOCS_URL, HOME_TITLE, NPM_URL, SITE_URL } from "../site";
 import { CONTRACTS, FEES, usdc } from "./facts";
 import { type Faq, faqFor } from "./faq";
 import { type Hub, hubsFor, hubsWith } from "./hub-list";
-import { hubDocs } from "./hubs";
+import { flatRule, hubDocs } from "./hubs";
 import { ENDPOINT_NAMES, type RouteInfo } from "./routes";
 import { list, md } from "./text";
 
@@ -145,11 +145,14 @@ function fees(routes: RouteInfo[], arcViaWrapper: boolean): Doc {
         ? ` (${usdc(r.deliveryCapNewAccountUnits)} when Circle opens the account)`
         : ""
     } |`;
+  // A worked example of the flat rule, computed from the same function that prices a transfer.
+  const exampleAmount = 100_000_000n;
+  const exampleFee = flatFeeFor(EVM_CHAINS.base.cctpDomainId, exampleAmount);
   return {
     path: "/fees",
     markdownPath: md("/fees"),
     title: "Fees for bridging USDC",
-    description: `What a Xebra transfer costs: ${xebraFeeRule} from Stellar, Circle's delivery fee included${arcViaWrapper ? ", and the same from Arc" : "; from Arc, Circle's delivery fee only"}.`,
+    description: `Xebra transfer fees: ${xebraFeeRule} from Stellar${arcViaWrapper ? " and Arc" : "; from Arc, Circle's fee only"}; from other chains, 0.01 USDC plus 0.01%.`,
     section: "docs",
     breadcrumb: crumbs("Fees", "/fees"),
     markdown: `# Fees for bridging USDC with Xebra
@@ -178,6 +181,12 @@ ${
     ? `Transfers out of Arc go through Xebra's contract on Arc with the same rule: **${xebraFeeRule}**, with Circle's delivery fee paid out of it. Each transfer is ${FEES.minTransferUsdc} to ${FEES.arcMaxTransferUsdc} USDC (as of ${FEES.asOf}).`
     : "Transfers out of Arc call Circle directly. Xebra takes **0.01 USDC plus 0.01% of the amount**, paid in its own step after the burn, and you pay Circle's delivery fee, usually a few cents, out of the amount."
 } Arc charges gas in USDC, a fraction of a cent per transaction; keep a few cents in the wallet.
+
+## From Sui, Solana, Aptos and EVM chains
+
+These transfers do not go through a Xebra contract. Xebra takes **${flatRule}**, on top of Circle's fees and the network fee. It comes **out of the amount** you send, paid to Xebra's fee address on the chain you send from, and the rest is burned. Circle's fees then come out of what is burned. On Solana and Sui the fee is paid in the same transaction as the burn; on EVM chains and Aptos you sign it right after. Arc has its own rule, above.
+
+For example, on ${usdc(Number(exampleAmount))} USDC sent from Base, Xebra's fee is ${usdc(Number(exampleFee))} USDC and ${usdc(Number(exampleAmount - exampleFee))} USDC is burned, from which Circle's fees are taken.
 
 ## Circle's delivery fee
 

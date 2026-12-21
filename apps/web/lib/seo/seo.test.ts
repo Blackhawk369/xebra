@@ -323,6 +323,15 @@ describe("routes from chains other than Stellar and the EVM ones", () => {
     expect(docs.find((d) => d.path === "/fees")?.markdown).not.toContain("| 0 USDC");
   });
 
+  it("gives the fee for transfers from the chains with no Xebra contract on /fees", () => {
+    const fees = docs.find((d) => d.path === "/fees");
+    expect(fees?.markdown).toContain("## From Sui, Solana, Aptos and EVM chains");
+    expect(fees?.markdown).toContain("0.01 USDC plus 0.01% of the amount");
+    expect(fees?.markdown).toContain("Xebra's fee is 0.02 USDC and 99.98 USDC is burned");
+    expect(fees?.description).toContain("from other chains, 0.01 USDC plus 0.01%");
+    expect(fees?.description.length).toBeLessThanOrEqual(160);
+  });
+
   it("lists every page in llms.txt, one line per source", () => {
     const index = llmsTxt(docs);
     expect(index).toContain("https://xebra.exchange/bridge/sui-to-stellar.md");
