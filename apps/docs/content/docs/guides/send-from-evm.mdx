@@ -135,7 +135,8 @@ sender has gas, build the transfer again and the answer has only the burn.
 
 Arc pays gas in USDC rather than a separate token, which is why the API keeps a small USDC reserve
 there and answers [`insufficient_balance`](/docs/errors/insufficient_balance) when the amount would
-eat into it.
+eat into it. A sender who holds EURC on Arc swaps it to USDC first: see
+[Fund an Arc transfer from EURC](/docs/guides/fund-arc-from-eurc).
 
 ### The wallet declined
 

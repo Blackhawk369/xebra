@@ -5,6 +5,7 @@
     "api-keys",
     "send-from-stellar",
     "send-from-evm",
+    "fund-arc-from-eurc",
     "send-from-aptos",
     "withdraw-from-hyperliquid",
     "sui-to-stellar",
