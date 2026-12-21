@@ -3,6 +3,7 @@ import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
 import type React from "react";
 import { env } from "../lib/env";
+import { DEFAULT_LOCALE, t } from "../lib/i18n";
 import { JsonLd, organizationLd, websiteLd } from "../lib/seo/json-ld";
 import {
   HOME_TITLE,
@@ -27,17 +28,27 @@ import "./send-ui.css";
  * Geist is a variable font across 100-900, so weight is free: the interface uses 400, 500,
  * 600 and 700 for hierarchy rather than the regular/bold pair that makes a design read as
  * two-tone.
+ *
+ * # Cyrillic
+ *
+ * The two files loaded here hold Latin only. Russian is drawn from `geist-cyrillic-variable.woff2`
+ * and `geist-mono-cyrillic-variable.woff2`, which `globals.css` declares with a `unicode-range`
+ * and puts in front of these in `--font-geist` and `--font-geist-mono`. A browser fetches a face
+ * only when a page draws a character in its range, so a page with no Cyrillic never downloads
+ * them, and they are not preloaded. That is why these two variables are named `-latin` here:
+ * `--font-geist` and `--font-geist-mono` are the stacks everything else uses, and they are
+ * assembled in `globals.css`.
  */
 const geist = localFont({
   src: "./fonts/geist-variable.woff2",
-  variable: "--font-geist",
+  variable: "--font-geist-latin",
   weight: "100 900",
   display: "swap",
 });
 
 const geistMono = localFont({
   src: "./fonts/geist-mono-variable.woff2",
-  variable: "--font-geist-mono",
+  variable: "--font-geist-mono-latin",
   weight: "100 900",
   display: "swap",
 });
@@ -118,8 +129,13 @@ export const viewport: Viewport = {
 const THEME_SCRIPT = `try{var t=localStorage.getItem("xebra-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}`;
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
+  const locale = DEFAULT_LOCALE;
   return (
-    <html lang="en" className={`${geist.variable} ${geistMono.variable}`} suppressHydrationWarning>
+    <html
+      lang={locale}
+      className={`${geist.variable} ${geistMono.variable}`}
+      suppressHydrationWarning
+    >
       <head>
         {/* biome-ignore lint/security/noDangerouslySetInnerHtml: a fixed string, no user input */}
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
@@ -130,18 +146,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           href="#content"
           className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-full focus:bg-bone focus:px-4 focus:py-2 focus:text-sm focus:font-medium focus:text-obsidian"
         >
-          Skip to content
+          {t("layout.skipToContent", locale)}
         </a>
         <Providers>{children}</Providers>
         <JsonLd data={[organizationLd(), websiteLd()]} />
-        {/* Entry animations start hidden in the server-rendered markup so the page does not
-            flash on load (see components/ui/reveal.tsx). Without JavaScript nothing would
-            ever reveal them, so without JavaScript they are simply never hidden. */}
-        <noscript>
-          <style>
-            {"[data-reveal]{opacity:1!important;transform:none!important;filter:none!important}"}
-          </style>
-        </noscript>
       </body>
     </html>
   );

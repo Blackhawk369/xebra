@@ -21,8 +21,6 @@ counter ([`convex/README.md`](./convex/README.md)). Wallets connect through one 
 (`components/wallet/`): Stellar Wallets Kit for Freighter, EIP-6963 for EVM wallets, the Wallet
 Standard for Solana. There is no wagmi.
 
-`lib/open-intent.ts` and `lib/build-open-intent-params.ts` are escrow-rail leftovers no page imports.
-
 ## Build
 
 ```bash
@@ -34,6 +32,14 @@ serving from. Vercel runs `build:vercel` instead, which writes `.next`. Both run
 `scripts/check-build-network.mjs` first, which refuses anything but a coherent mainnet configuration.
 
 ## Run
+
+From the repository root (one command; opens at **http://localhost:3000**):
+
+```bash
+pnpm install && cp .env.production.example .env.production && pnpm --filter "./packages/*" build && pnpm --filter @xebra/web dev
+```
+
+Or from `apps/web` once dependencies and workspace packages are built:
 
 ```bash
 cp ../../.env.production.example ../../.env.production   # once; public mainnet constants

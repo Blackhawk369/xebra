@@ -7,7 +7,6 @@ vi.mock("../../lib/env", () => ({
   isCctpRailConfigured: true,
 }));
 vi.mock("../wallet/wallet-provider", () => ({ useWallets: () => ({}) }));
-vi.mock("./beneficiary-picker", () => ({ BeneficiaryPicker: () => null }));
 vi.mock("./use-beneficiaries", () => ({ useBeneficiaries: () => ({}) }));
 
 import { StellarTxNotFoundError, txMaxTimeMs, waitForTx } from "../../lib/cctp-bridge";

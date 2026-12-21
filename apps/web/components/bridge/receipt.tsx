@@ -7,6 +7,7 @@ import { cn } from "../ui/cn";
 import { InsetTray } from "../ui/glass-card";
 import { Check, Copy } from "../ui/icons";
 import { Notice } from "../ui/notice";
+import { CHECK_PENDING } from "./progress-words";
 
 /** What a receipt needs to know about where the dollars are going. */
 export type ReceiptDestination = Pick<Destination, "name" | "explorerTxUrl" | "claimCost">;
@@ -182,7 +183,7 @@ export function DeliveryStatus({
         <span className="h-1 w-1 shrink-0 rounded-full bg-signal animate-breathe" />
         {delivery?.status === "known" && delivery.state === "forwarding"
           ? `Circle is delivering to ${destination.name}.`
-          : "Waiting for Circle to attest the transfer."}
+          : `${CHECK_PENDING}.`}
       </p>
     );
   }

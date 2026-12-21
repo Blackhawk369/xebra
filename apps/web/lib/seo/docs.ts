@@ -1,9 +1,9 @@
-import { EVM_CHAINS, isEvmChainId } from "@xebra/sdk/core";
+import { EVM_CHAINS, flatFeeFor, isEvmChainId } from "@xebra/sdk/core";
 import { API_URL, DOCS_URL, HOME_TITLE, NPM_URL, SITE_URL } from "../site";
 import { CONTRACTS, FEES, usdc } from "./facts";
 import { type Faq, faqFor } from "./faq";
 import { type Hub, hubsFor, hubsWith } from "./hub-list";
-import { hubDocs } from "./hubs";
+import { flatRule, hubDocs } from "./hubs";
 import { ENDPOINT_NAMES, type RouteInfo } from "./routes";
 import { list, md } from "./text";
 
@@ -35,7 +35,7 @@ const xebraFeeRule = `${FEES.bps / 100}% of the amount, at least ${FEES.minFeeUs
 /** A section linking the hub pages that exist, or nothing. */
 function hubSection(hubs: Hub[]): string {
   if (!hubs.length) return "";
-  return `## Stellar and Sui guides\n\n${hubs.map((h) => `- [${h.label}](${h.path})`).join("\n")}\n\n`;
+  return `## Guides by chain\n\n${hubs.map((h) => `- [${h.label}](${h.path})`).join("\n")}\n\n`;
 }
 
 function overview(routes: RouteInfo[], arcViaWrapper: boolean): Doc {
@@ -145,11 +145,14 @@ function fees(routes: RouteInfo[], arcViaWrapper: boolean): Doc {
         ? ` (${usdc(r.deliveryCapNewAccountUnits)} when Circle opens the account)`
         : ""
     } |`;
+  // A worked example of the flat rule, computed from the same function that prices a transfer.
+  const exampleAmount = 100_000_000n;
+  const exampleFee = flatFeeFor(EVM_CHAINS.base.cctpDomainId, exampleAmount);
   return {
     path: "/fees",
     markdownPath: md("/fees"),
     title: "Fees for bridging USDC",
-    description: `What a Xebra transfer costs: ${xebraFeeRule} from Stellar, Circle's delivery fee included${arcViaWrapper ? ", and the same from Arc" : "; from Arc, Circle's delivery fee only"}.`,
+    description: `Xebra transfer fees: ${xebraFeeRule} from Stellar${arcViaWrapper ? " and Arc" : "; from Arc, Circle's fee only"}; from other chains, 0.01 USDC plus 0.01%.`,
     section: "docs",
     breadcrumb: crumbs("Fees", "/fees"),
     markdown: `# Fees for bridging USDC with Xebra
@@ -178,6 +181,12 @@ ${
     ? `Transfers out of Arc go through Xebra's contract on Arc with the same rule: **${xebraFeeRule}**, with Circle's delivery fee paid out of it. Each transfer is ${FEES.minTransferUsdc} to ${FEES.arcMaxTransferUsdc} USDC (as of ${FEES.asOf}).`
     : "Transfers out of Arc call Circle directly. Xebra takes **0.01 USDC plus 0.01% of the amount**, paid in its own step after the burn, and you pay Circle's delivery fee, usually a few cents, out of the amount."
 } Arc charges gas in USDC, a fraction of a cent per transaction; keep a few cents in the wallet.
+
+## From Sui, Solana, Aptos and EVM chains
+
+These transfers do not go through a Xebra contract. Xebra takes **${flatRule}**, on top of Circle's fees and the network fee. It comes **out of the amount** you send, paid to Xebra's fee address on the chain you send from, and the rest is burned. Circle's fees then come out of what is burned. On Solana and Sui the fee is paid in the same transaction as the burn; on EVM chains and Aptos you sign it right after. Arc has its own rule, above.
+
+For example, on ${usdc(Number(exampleAmount))} USDC sent from Base, Xebra's fee is ${usdc(Number(exampleFee))} USDC and ${usdc(Number(exampleAmount - exampleFee))} USDC is burned, from which Circle's fees are taken.
 
 ## Circle's delivery fee
 
@@ -352,6 +361,17 @@ function routeDoc(r: RouteInfo, all: RouteInfo[]): Doc {
   const viaXebra = stellarSui || r.via === "stellar-wrapper" || r.via === "evm-wrapper";
   const relayed = !stellarSui && (r.via === "stellar-relayer" || r.via === "sui-relayer");
   const claimed = r.via === "claimed";
+  // Every route into Stellar is relayed. When one waits, it is usually because the receiving account
+  // cannot hold USDC yet, which /claim checks before anyone signs.
+  const intoStellar = r.to === "stellar";
+  const stuckRow = intoStellar
+    ? "The receiver adds USDC to their Stellar account, then anyone finishes it at [claim](/claim)"
+    : claimed
+      ? "It never arrives by itself: claim it at [claim](/claim) once Circle attests"
+      : "Claim it yourself at [claim](/claim)";
+  const notArrived = intoStellar
+    ? "The transfer is not lost. Xebra's relayer usually finishes it before anyone has to. If it waits, the most common reason is that the receiving Stellar account has not added USDC (a USDC trustline), so it cannot hold USDC yet. Once it has, anyone can finish it: open [claim](/claim), paste the transaction hash, and sign with any Stellar wallet. That wallet pays Stellar's small network fee in XLM and nothing else; the USDC still goes to the account the transfer named."
+    : `The transfer is not lost. Once Circle has attested the burn, anyone can mint it on ${to}: open [claim](/claim), paste the transaction hash, and submit the mint from your own wallet, paying ${to}'s gas.`;
   const title = `Bridge USDC from ${from} to ${to}`;
   const feeRow = viaXebra
     ? `${xebraFeeRule}, with Circle's delivery fee paid out of it`
@@ -414,7 +434,7 @@ Send USDC from ${from} to ${to} with Xebra. Circle burns it on ${from} and mints
 | Circle's delivery fee | ${circleRow} |
 | Amount | ${limits} |
 | Speed | ${relayed ? `Circle attests once ${from} has finalised the burn${eta}, then Xebra completes the mint` : `Usually a few minutes${evmSource?.fast ? "; Fast transfers are offered for a small extra fee" : ""}`} |
-| If it gets stuck | ${claimed ? "It never arrives by itself: claim it at [claim](/claim) once Circle attests" : "Claim it yourself at [claim](/claim)"} |
+| If it gets stuck | ${stuckRow} |
 
 ## How to send
 
@@ -426,7 +446,7 @@ Send USDC from ${from} to ${to} with Xebra. Circle burns it on ${from} and mints
 
 ## If it does not arrive
 
-The transfer is not lost. Once Circle has attested the burn, anyone can mint it on ${to}: open [claim](/claim), paste the transaction hash, and submit the mint from your own wallet, paying ${to}'s gas.
+${notArrived}
 
 ${hubSection(hubsFor(r))}${siblings.length ? `## Other routes from ${from}\n\n${siblings.map((o) => `- [${from} to ${ENDPOINT_NAMES[o.to]}](/bridge/${o.slug})`).join("\n")}\n` : ""}`,
   };

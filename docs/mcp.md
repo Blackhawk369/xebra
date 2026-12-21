@@ -14,7 +14,11 @@ moves USDC; the person opens the link and approves in their own wallet.
 
 All four are read-only. Prices come from the same code the page uses (`packages/sdk/src/core/fees/stellar.ts`,
 `packages/sdk/src/core/fees/evm.ts`) and the same Iris budget, so what an assistant says matches what the page shows.
-A recipient is checked against the destination chain's rules before it goes into a link.
+A recipient is checked against the destination chain's rules before it goes into a link, the same rules the
+bridge page applies: a `G…` account or `M…` exchange deposit address for Stellar, a full Sui address (not all zeros)
+or a SuiNS name for Sui, a wallet for Solana, a `0x` address for an EVM chain. The tools do not resolve a SuiNS name
+or read a Stellar account; the page does both before anything is signed. Stellar and Sui are accepted as
+destinations wherever `list_routes` offers them.
 
 ## Where it lives
 

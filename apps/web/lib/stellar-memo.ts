@@ -68,3 +68,12 @@ export function memoOf(address: string): string | null {
   const r = readStellarRecipient(address);
   return r?.muxed ? r.id : null;
 }
+
+/**
+ * Whether a memo box is left showing a memo that will not be sent: the field holds the plain
+ * account (`base`), and `memo` is one that would have turned it into an M... address. It happens
+ * when the field is filled from outside the box, by a pasted address or payment link.
+ */
+export function memoLeftBehind(address: string, base: string | null, memo: string): boolean {
+  return base !== null && address === base && applyMemo(base, memo)?.ok === true;
+}

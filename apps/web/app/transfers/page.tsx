@@ -3,6 +3,7 @@ import { CHAIN_NAMES } from "../../components/bridge/chain-glyph";
 import { SiteFooter } from "../../components/site/site-footer";
 import { ContentHeader } from "../../components/site/site-nav";
 import { env } from "../../lib/env";
+import { formatInteger, formatUsdcDisplay, formatUtcDateTime } from "../../lib/format-locale";
 import { readRecordJson } from "../../lib/server/transfers-store";
 import { pageMetadata } from "../../lib/site";
 import {
@@ -31,9 +32,7 @@ const chainName = (id: string | null) =>
   id === null ? null : ((CHAIN_NAMES as Record<string, string>)[id] ?? id);
 
 const usdc = (n: number | null) =>
-  n === null
-    ? null
-    : n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: n < 1 ? 4 : 2 });
+  n === null ? null : formatUsdcDisplay(n, { minDecimals: 2, maxDecimals: n < 1 ? 4 : 2 });
 
 function proofLabel(t: RecordedTransfer): string {
   if (t.proof === "contract") return "Xebra's contract";
@@ -44,17 +43,9 @@ function proofLabel(t: RecordedTransfer): string {
 }
 
 const count = (n: number, one: string, many: string) =>
-  `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+  `${formatInteger(n)} ${n === 1 ? one : many}`;
 
-const when = (iso: string) =>
-  new Date(iso).toLocaleString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: "UTC",
-  });
+const when = (iso: string) => formatUtcDateTime(iso);
 
 const short = (tx: string) => (tx.length > 14 ? `${tx.slice(0, 6)}...${tx.slice(-6)}` : tx);
 
@@ -83,13 +74,10 @@ export default async function Page() {
         ) : (
           <>
             <dl className="mt-12 grid grid-cols-2 gap-6 border-y border-bone/10 py-6 sm:grid-cols-4">
-              <Stat
-                label="Transfers"
-                value={result.record.totals.transfers.toLocaleString("en-US")}
-              />
+              <Stat label="Transfers" value={formatInteger(result.record.totals.transfers)} />
               <Stat label="USDC moved" value={usdc(result.record.totals.usdcSent) ?? "0"} />
-              <Stat label="Chains" value={result.record.totals.chains.toLocaleString("en-US")} />
-              <Stat label="Routes" value={result.record.totals.routes.toLocaleString("en-US")} />
+              <Stat label="Chains" value={formatInteger(result.record.totals.chains)} />
+              <Stat label="Routes" value={formatInteger(result.record.totals.routes)} />
             </dl>
 
             {result.record.transfers.length === 0 ? (

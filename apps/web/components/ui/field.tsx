@@ -9,7 +9,7 @@ import { cn } from "./cn";
 //
 // Lets `Input` automatically pick up `aria-invalid` and `aria-describedby`
 // from an enclosing `Field` without manual wiring at each call site.
-// When `Input` is rendered outside a `Field` (e.g. beneficiary-picker) the
+// When `Input` is rendered outside a `Field` the
 // context is `null` and the input behaves exactly as before.
 // ---------------------------------------------------------------------------
 

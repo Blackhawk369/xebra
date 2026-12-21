@@ -686,6 +686,15 @@ export function createRebalancer(opts: RebalancerOptions) {
     return s.status;
   }
 
+  /**
+   * Optional: tells 1Click which transaction paid a deposit address, so a deposit it has not
+   * noticed does not sit there. Pass the mint's hash on the deposit chain once it has landed.
+   * A failure throws OneClickError and changes nothing about the transfer.
+   */
+  async function submitDeposit(depositAddress: string, txHash: string): Promise<void> {
+    await call("/v0/deposit/submit", { txHash, depositAddress }, false, () => true);
+  }
+
   /** Waits `ms`, or rejects with the signal's reason as soon as it aborts. */
   function sleep(ms: number, signal?: AbortSignal): Promise<void> {
     return new Promise((ok, fail) => {
@@ -737,7 +746,15 @@ export function createRebalancer(opts: RebalancerOptions) {
     }
   }
 
-  return { estimate, startWithdrawal, submitWithdrawal, prepareDeposit, status, waitFor };
+  return {
+    estimate,
+    startWithdrawal,
+    submitWithdrawal,
+    prepareDeposit,
+    submitDeposit,
+    status,
+    waitFor,
+  };
 }
 
 export type Rebalancer = ReturnType<typeof createRebalancer>;

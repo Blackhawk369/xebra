@@ -61,6 +61,16 @@ export const OG_PAGES: Record<string, OgText> & { home: OgText } = {
     title: "Send USDC from Sui.",
     sub: "Native USDC to Stellar, Solana and EVM chains over Circle's CCTP.",
   },
+  "usdc-from-solana": {
+    eyebrow: "From Solana",
+    title: "Move USDC off Solana.",
+    sub: "Native USDC from Phantom, Solflare or Backpack to Stellar and EVM chains.",
+  },
+  "usdc-from-aptos": {
+    eyebrow: "From Aptos",
+    title: "Move USDC off Aptos.",
+    sub: "Native USDC from Petra or Nightly to Stellar, Solana and EVM chains.",
+  },
   claim: {
     eyebrow: "Claim",
     title: "Finish a stuck transfer yourself.",

@@ -1671,7 +1671,7 @@ export function createService(deps: Deps, now: () => number = Date.now) {
           to: r.to as "stellar" | EvmChainId,
           recipient,
           maxFee: priced.evm?.maxFee ?? 0n,
-          ...(flat ? { fee: { owner: flat.address, amount: flat.fee } } : {}),
+          ...(flat ? { fee: { owner: flat.address, amount: flat.fee, rule: flat.rule } } : {}),
         }),
       );
       // A Solana transaction names a recent block and stops being valid about a minute later.
@@ -1933,7 +1933,12 @@ export function createService(deps: Deps, now: () => number = Date.now) {
     );
     if (flat) {
       steps.push(
-        buildEvmFeeStep({ source, feeAddress: flat.address as `0x${string}`, fee: flat.fee }),
+        buildEvmFeeStep({
+          source,
+          feeAddress: flat.address as `0x${string}`,
+          fee: flat.fee,
+          rule: flat.rule,
+        }),
       );
     }
     return { quote: priced.quote, steps };

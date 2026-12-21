@@ -39,6 +39,7 @@ function joinFeesToMints(rows) {
       sourceTxUrl: fee.sourceTxUrl,
       feeTx: fee.feeTx,
       xebraFee: fee.xebraFee,
+      ...(fee.feeRule ? { feeRule: fee.feeRule } : {}),
       at: fee.at,
     };
     out.splice(out.indexOf(fee), 1);
@@ -79,6 +80,8 @@ export function mergeRows(rows, domains) {
       if (!winner.deliveryTx && loser.deliveryTx) {
         winner = { ...winner, deliveryTx: loser.deliveryTx, deliveryTxUrl: loser.deliveryTxUrl };
       }
+      // And the fee rule only the other's tag named.
+      if (!winner.feeRule && loser.feeRule) winner = { ...winner, feeRule: loser.feeRule };
     }
     kept.set(winner.id, winner);
     for (const k of [...keysOf(winner), ...(loser ? keysOf(loser) : [])]) byKey.set(k, winner.id);
@@ -88,14 +91,23 @@ export function mergeRows(rows, domains) {
 
 const round = (n) => Math.round(n * 1e6) / 1e6;
 
-/** Transfers, USDC sent, Xebra's fees, chains touched and routes used, plus the same per source. */
+/**
+ * Transfers, USDC sent, Xebra's fees, chains touched and routes used, plus the same per source, and
+ * Xebra's fees per fee rule for the transfers whose tag names one.
+ */
 export function totalsOf(transfers) {
   const bySource = {};
+  const byFeeRule = {};
   for (const t of transfers) {
     bySource[t.source] ??= { transfers: 0, usdcSent: 0, xebraFees: 0 };
     bySource[t.source].transfers += 1;
     bySource[t.source].usdcSent = round(bySource[t.source].usdcSent + (t.amount ?? 0));
     bySource[t.source].xebraFees = round(bySource[t.source].xebraFees + (t.xebraFee ?? 0));
+    if (t.feeRule) {
+      byFeeRule[t.feeRule] ??= { transfers: 0, xebraFees: 0 };
+      byFeeRule[t.feeRule].transfers += 1;
+      byFeeRule[t.feeRule].xebraFees = round(byFeeRule[t.feeRule].xebraFees + (t.xebraFee ?? 0));
+    }
   }
   const chains = new Set(transfers.flatMap((t) => [t.source, t.to]).filter(Boolean));
   const routes = new Set(transfers.filter((t) => t.to).map((t) => `${t.source}>${t.to}`));
@@ -106,5 +118,6 @@ export function totalsOf(transfers) {
     chains: chains.size,
     routes: routes.size,
     bySource,
+    byFeeRule,
   };
 }

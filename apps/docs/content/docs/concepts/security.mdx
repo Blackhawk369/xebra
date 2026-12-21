@@ -21,8 +21,10 @@ What each path does with the funds while a transfer is made:
 - **Out of other EVM chains, and from Arc to Stellar, Sui, Injective, Morph and Pharos**, the user's
   wallet calls Circle's contract. No Xebra contract is involved. The only guards are the API's and
   SDK's own checks on the token, domain, recipient and fee, against a chain table pinned in the code.
-- **Sui to Stellar** involves no Xebra contract. Xebra's relayer account pays the Stellar fee to
-  finish the mint; the recipient comes from the burn itself, so the relayer cannot change it.
+- **Into Stellar**, from any source, the mint involves no Xebra contract. Xebra's relayer account pays
+  the Stellar fee to finish it through Circle's forwarder; the recipient comes from the burn itself,
+  so the relayer cannot change it. Anyone can finish it instead on the
+  [claim page](https://xebra.exchange/claim).
 
 Every transfer can be finished by anyone once Circle has attested it, so no transfer depends on
 Xebra being online. See [Recovery](/docs/concepts/recovery).

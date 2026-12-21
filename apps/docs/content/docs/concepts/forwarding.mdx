@@ -48,15 +48,15 @@ so in `circleStatus: "degraded"`.
 
 ## Into Stellar: Circle's CctpForwarder
 
-Circle's Forwarding Service does not mint on Stellar. Transfers into Stellar, which today come from
-Sui, use a different contract: Circle's `CctpForwarder` on Stellar
-(`CBZL2IH7F6BIDAA3WBNXYKIXSATJGMSW7K5P5MJ6STX5RXN47TZJDF5T`).
+Circle's Forwarding Service does not mint on Stellar. Transfers into Stellar, from every source that
+sends there (EVM chains, Solana, Aptos and Sui), use a different contract: Circle's `CctpForwarder` on
+Stellar (`CBZL2IH7F6BIDAA3WBNXYKIXSATJGMSW7K5P5MJ6STX5RXN47TZJDF5T`).
 
-- The Sui burn mints to the forwarder and names the real Stellar recipient in its hook data.
+- The burn mints to the forwarder and names the real Stellar recipient in its hook data.
 - Once Circle has attested the burn, someone calls `mint_and_forward(message, attestation)` on the
   forwarder. It mints the USDC and pays it to the recipient named in the hook.
-- Xebra runs a relayer account that makes that call and pays the Stellar fee (about 0.025 XLM per
-  transfer, as of 2026-11-08). If the relayer does not, anyone can, including the recipient, with
+- Xebra runs a relayer account that makes that call and pays the Stellar fee. If the relayer does
+  not, anyone can, including the recipient, on the [claim page](https://xebra.exchange/claim) or with
   [`POST /v1/claims`](/docs/api/claims/create-claim).
 
 The recipient's Stellar account needs a USDC trustline before the mint can pay it.

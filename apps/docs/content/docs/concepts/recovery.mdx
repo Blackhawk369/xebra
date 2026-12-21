@@ -33,8 +33,9 @@ claim them through the API.
 - **The delivery fee moved.** Circle's fee rose above what the burn allowed, so its Forwarding
   Service declined it (Circle reports `INSUFFICIENT_FEE`). Nothing was charged.
 - **Circle's service was down or slow.** The burn is attested and waits.
-- **A Sui to Stellar transfer the relayer has not finished.** Into Stellar, the mint is a call
-  anyone makes; see [Forwarding](/docs/concepts/forwarding).
+- **A transfer into Stellar the relayer has not finished.** From any source, the mint on Stellar is a
+  call anyone makes, on the [claim page](https://xebra.exchange/claim) or through the API; see
+  [Forwarding](/docs/concepts/forwarding).
 
 None of these lose the principal.
 

@@ -12,7 +12,7 @@ import { patient } from "./wallet-wake";
  * Freighter and the LOBSTR browser extension. Stellar Wallets Kit supports more, but
  * transaction-signing parity across wallets isn't independently verified here — see
  * docs/architecture.md §2's "verify at build time" note before adding more modules. LOBSTR's
- * extension has no `signAuthEntry`, which is fine: open-intent.ts signs the whole transaction.
+ * extension has no `signAuthEntry`, which is fine: cctp-bridge.ts signs the whole transaction.
  *
  * # The network is derived, never defaulted
  *

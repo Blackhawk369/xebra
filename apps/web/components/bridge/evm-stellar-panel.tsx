@@ -20,6 +20,7 @@ import {
 import { claimOnStellar } from "../../lib/sui-stellar/claim-client";
 import { Notice } from "../ui/notice";
 import { useWallets } from "../wallet/wallet-provider";
+import { CHECK_PENDING, CHECK_STEP, STUCK_LEAD } from "./progress-words";
 import { CopyButton } from "./receipt";
 import { SuiNameStatus } from "./recipient-panels";
 import {
@@ -27,6 +28,7 @@ import {
   AmountField,
   CoinLogo,
   DonePass,
+  LeaveLine,
   MovingScreen,
   ReviewScreen,
   SendCta,
@@ -332,19 +334,13 @@ export function EvmStellarPanel({
   if (sent && to) {
     return (
       <MovingScreen
-        lede={`Circle confirms it once ${source.name} has finalised the burn (${source.standardEta}). Circle does not deliver to ${to.name}, so they claim it there, for ${to.claimCost}.`}
-        steps={[
-          "You approve",
-          `Leaves ${source.name}`,
-          "Circle confirms",
-          `They claim it on ${to.name}`,
-        ]}
+        lede={`It is checked once ${source.name} has finalised the burn (${source.standardEta}). Circle does not deliver to ${to.name}, so they claim it there, for ${to.claimCost}.`}
+        steps={["You approve", `Leaves ${source.name}`, CHECK_STEP, `They claim it on ${to.name}`]}
         done={1}
-        nowLine={step ?? "Waiting for Circle to confirm"}
+        nowLine={step ?? CHECK_PENDING}
         stuck={
           <>
-            Your USDC is not lost. Once Circle confirms it, anyone can finish it on the{" "}
-            <a href={claimHref(sent.tx)}>claim page</a>.
+            {STUCK_LEAD} <a href={claimHref(sent.tx)}>claim page</a>.
           </>
         }
       >
@@ -352,6 +348,11 @@ export function EvmStellarPanel({
         <a className="second mt-3" href={claimHref(sent.tx)}>
           Claim it on {to.name}
         </a>
+        {/* No relayer runs for these routes (the effect below returns early when `to` is set). */}
+        <LeaveLine>
+          Safe to close this tab: nothing on this page finishes it. They claim it on {to.name} from
+          the claim page whenever they are ready, with the transaction above.
+        </LeaveLine>
       </MovingScreen>
     );
   }
@@ -391,7 +392,7 @@ export function EvmStellarPanel({
     return (
       <MovingScreen
         lede={`${eta(source, destName)} Nothing for you to do.`}
-        steps={["You approve", `Leaves ${source.name}`, "Circle confirms", "They get it"]}
+        steps={["You approve", `Leaves ${source.name}`, CHECK_STEP, "They get it"]}
         done={delivery.kind === "completing" ? 3 : 1}
         nowLine={
           step ??
@@ -399,16 +400,27 @@ export function EvmStellarPanel({
             ? `Xebra is finishing it on ${destName}`
             : delivery.kind === "stuck"
               ? "The mint needs a hand"
-              : "Waiting for Circle to confirm")
+              : CHECK_PENDING)
         }
         stuck={
           <>
-            Your USDC is not lost. Once Circle confirms it, anyone can finish it on the{" "}
-            <a href={claimHref(sent.tx)}>claim page</a>.
+            {STUCK_LEAD} <a href={claimHref(sent.tx)}>claim page</a>.
           </>
         }
       >
         {txLine(sent.tx)}
+        {delivery.kind !== "stuck" && (
+          // Only this page asks Xebra's relayer to finish (the 20-second loop above); nothing
+          // carries on once it is closed, but the mint can still be done by hand at /claim.
+          <LeaveLine>
+            Keep this tab open until it lands: this page is what asks Xebra to finish it on{" "}
+            {destName}. If you close it, the USDC is not lost: finish it on the{" "}
+            <a href={claimHref(sent.tx)} className="underline underline-offset-2">
+              claim page
+            </a>{" "}
+            with your own {destName} wallet, using the transaction above.
+          </LeaveLine>
+        )}
         {delivery.kind === "stuck" && (
           <Notice tone="alarm" title="The mint needs a hand" className="mt-3">
             {sui

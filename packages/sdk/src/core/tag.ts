@@ -8,6 +8,9 @@
  *   joined by commas; ERC-8021 (a draft) counts a code as valid once it is registered in a code
  *   registry, such as Base's builder codes.
  * - **Solana**: an SPL Memo with the same text, in the burn's own transaction.
+ *
+ * Next to `xebra`, a transfer Xebra charged for names the fee-table rule that priced it, as
+ * `xebra:<rule id>` (`xebraCodes`), so revenue per rule can be read from the chains alone.
  */
 
 type Hex = `0x${string}`;
@@ -31,6 +34,23 @@ export function attributionSuffix(codes: readonly string[] = [XEBRA_TAG]): strin
   return `${ascii}${joined.length.toString(16).padStart(2, "0")}${SCHEMA_0}${MARKER}`;
 }
 
+/** The code naming the fee-table rule that priced a transfer: `xebra:<rule id>`. */
+export function feeRuleCode(rule: string): string {
+  return `${XEBRA_TAG}:${rule}`;
+}
+
+/** Xebra's codes for a transaction: `xebra`, and the fee rule's code when it is a fee. */
+export function xebraCodes(feeRule?: string): string[] {
+  return feeRule ? [XEBRA_TAG, feeRuleCode(feeRule)] : [XEBRA_TAG];
+}
+
+/** The fee rule `codes` name, or null when none does. */
+export function feeRuleIn(codes: readonly string[] | null): string | null {
+  const prefix = `${XEBRA_TAG}:`;
+  const code = codes?.find((c) => c.startsWith(prefix) && c.length > prefix.length);
+  return code ? code.slice(prefix.length) : null;
+}
+
 /** `data` with Xebra's attribution suffix appended. */
 export function withAttribution(data: Hex, codes: readonly string[] = [XEBRA_TAG]): Hex {
   return `${data}${attributionSuffix(codes)}` as Hex;
@@ -49,6 +69,19 @@ export function readAttribution(data: string): string[] | null {
   // Schema 0 codes are printable 7-bit ASCII; anything else is not a suffix this reads.
   if (bytes.length === 0 || bytes.some((b) => b < 0x20 || b > 0x7e)) return null;
   return String.fromCharCode(...bytes).split(",");
+}
+
+/**
+ * The codes of an ERC-8021 suffix anywhere in `data`, not only at its end: a smart-account wallet
+ * wraps the call the site built, so the suffix can sit inside the calldata. The last one found wins.
+ */
+export function findAttribution(data: string): string[] | null {
+  const hex = data.replace(/^0x/, "").toLowerCase();
+  let found: string[] | null = null;
+  for (let at = hex.indexOf(MARKER); at !== -1; at = hex.indexOf(MARKER, at + 1)) {
+    if (at % 2 === 0) found = readAttribution(hex.slice(0, at + MARKER.length)) ?? found;
+  }
+  return found;
 }
 
 /** Whether `data` (EVM calldata) says Xebra built it. */

@@ -56,6 +56,15 @@
   object-fit: cover;
   box-shadow: 0 0 0 1px var(--line);
 }
+/* A coin with no logo of its own: its initial, never another coin's logo. */
+.xs .lg-initial {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--field);
+  color: var(--text-2);
+  font: 600 0.75rem var(--font-geist, system-ui), system-ui, sans-serif;
+}
 
 /* labels, fields */
 .xs .field {
@@ -88,6 +97,8 @@
 }
 .xs .well:focus-within {
   border-color: var(--accent);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .xs .well.bad,
 .xs .well.bad:focus-within {
@@ -97,6 +108,7 @@
   flex: 1;
   min-width: 0;
   height: 56px;
+  /* Focus ring is drawn on the outer .well:focus-within container. */
   outline: none;
   background: none;
   border: 0;
@@ -194,6 +206,17 @@
 .xs .addr textarea::placeholder {
   color: var(--soft);
 }
+/* Paste, beside the field (where the browser lets a page read the clipboard) */
+.xs .well .paste {
+  flex: none;
+  height: 36px;
+  padding: 0 14px;
+  color: var(--text-2);
+}
+.xs .well .paste:disabled {
+  opacity: 0.5;
+  pointer-events: none;
+}
 .xs .stack .grp {
   display: none;
   align-self: start;
@@ -253,7 +276,7 @@
   border-radius: 50%;
   background: var(--error);
   color: var(--page);
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 700;
   vertical-align: -2px;
 }
@@ -775,7 +798,7 @@
   display: flex;
   justify-content: space-between;
   gap: 10px;
-  font: 600 0.6875rem var(--font-geist-mono, ui-monospace), ui-monospace, monospace;
+  font: 600 0.75rem var(--font-geist-mono, ui-monospace), ui-monospace, monospace;
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--soft);
@@ -885,7 +908,7 @@
   text-align: right;
 }
 .xs .strip dt {
-  font: 600 0.625rem var(--font-geist-mono, ui-monospace), ui-monospace, monospace;
+  font: 600 0.75rem var(--font-geist-mono, ui-monospace), ui-monospace, monospace;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--soft);
@@ -1239,8 +1262,12 @@ main:has(.xs-screen) .xs-recent {
   font-weight: 600;
   background: none;
   border: 0;
-  outline: none;
+  border-radius: 6px;
   color: var(--text);
+}
+.xs .rcv-main input:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 .xs .rcv-main input::placeholder {
   font-weight: 500;
@@ -1255,7 +1282,7 @@ main:has(.xs-screen) .xs-recent {
   text-overflow: ellipsis;
 }
 .xs .rcv-main small span {
-  font-family: "Geist Mono", ui-monospace, monospace;
+  font-family: var(--font-geist-mono, ui-monospace), ui-monospace, monospace;
 }
 .xs .rcv .sm {
   flex: none;
@@ -1302,7 +1329,7 @@ main:has(.xs-screen) .xs-recent {
 .xs .memo-box input {
   width: 100%;
   height: 52px;
-  font: 500 0.9375rem "Geist Mono", ui-monospace, monospace;
+  font: 500 0.9375rem var(--font-geist-mono, ui-monospace), ui-monospace, monospace;
   background: none;
   border: 0;
   outline: none;
@@ -1314,7 +1341,7 @@ main:has(.xs-screen) .xs-recent {
   overflow-wrap: anywhere;
 }
 .xs .payee .memo-line b {
-  font-family: "Geist Mono", ui-monospace, monospace;
+  font-family: var(--font-geist-mono, ui-monospace), ui-monospace, monospace;
   font-weight: 500;
 }
 
@@ -1403,7 +1430,7 @@ main:has(.xs-screen) .xs-recent {
   padding: 14px;
   border-radius: 16px;
   background: var(--field);
-  font: 500 0.875rem "Geist Mono", ui-monospace, monospace;
+  font: 500 0.875rem var(--font-geist-mono, ui-monospace), ui-monospace, monospace;
   overflow-wrap: anywhere;
 }
 .xs .sheet-lab {

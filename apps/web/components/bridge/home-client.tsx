@@ -14,38 +14,80 @@ import {
   parseDeepLink,
   stellarDestinations,
 } from "@xebra/sdk/core";
+import dynamic from "next/dynamic";
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { SuiTransfer, hasRememberedSuiTransfer } from "../../app/sui/sui-client";
-import { recallSuiEvm } from "../../app/sui/sui-evm";
 import { type WalletSeen, sourceForWallet } from "../../lib/auto-pick";
 import { env, isCctpRailConfigured } from "../../lib/env";
 import { recallHyperliquidTransfer } from "../../lib/hyperliquid/client";
 import { nextPollDelay } from "../../lib/poll-backoff";
+import {
+  hasRememberedSuiTransfer,
+  isAptosDestination,
+  recallAptosTransfer,
+  recallSolanaTransfer,
+  recallSuiEvm,
+} from "../../lib/recall-transfers";
 import type { Ends, RouteMap } from "../../lib/route-map";
+import { useSourceBalances } from "../../lib/source-balances";
 import { SiteFooter } from "../site/site-footer";
 import { TopBar } from "../site/top-bar";
 import { GlassCard } from "../ui/glass-card";
 import { Notice } from "../ui/notice";
-import { Reveal } from "../ui/reveal";
 import { useWallets } from "../wallet/wallet-provider";
-import {
-  AptosBridgeForm,
-  type AptosSource,
-  isDestination as isAptosDestination,
-  recallAptosTransfer,
-} from "./aptos-bridge-form";
-import { EvmBridgeForm } from "./evm-bridge-form";
-import { HyperliquidBridgeForm, type HyperliquidSourceConfig } from "./hyperliquid-bridge-form";
+import type { AptosSource } from "./aptos-bridge-form";
+import type { HyperliquidSourceConfig } from "./hyperliquid-bridge-form";
 import { MyTransfers } from "./my-transfers";
 import { ReceiverEcho, useSavedReceiver } from "./send-receiver";
 import { SendTiles } from "./send-tiles";
-import {
-  SolanaBridgeForm,
-  type SolanaSourceConfig,
-  recallSolanaTransfer,
-} from "./solana-bridge-form";
-import { StellarBridgeForm } from "./stellar-bridge-form";
+import type { SolanaSourceConfig } from "./solana-bridge-form";
+
+/** Fixed-height card placeholder while a chain's send form chunk loads, preventing layout jump. */
+function FormPlaceholder() {
+  return (
+    <div
+      className="flex min-h-[460px] flex-col gap-4 px-5 py-6 sm:px-6"
+      aria-busy="true"
+      aria-label="Loading send form"
+    >
+      <div className="h-14 w-full animate-pulse rounded-2xl bg-field" />
+      <div className="h-24 w-full animate-pulse rounded-2xl bg-field" />
+      <div className="h-16 w-full animate-pulse rounded-2xl bg-field" />
+      <div className="mt-auto h-13 w-full animate-pulse rounded-full bg-field" />
+    </div>
+  );
+}
+
+const StellarBridgeForm = dynamic<
+  NonNullable<Parameters<typeof import("./stellar-bridge-form").StellarBridgeForm>[0]>
+>(() => import("./stellar-bridge-form").then((m) => ({ default: m.StellarBridgeForm })), {
+  loading: () => <FormPlaceholder />,
+});
+const EvmBridgeForm = dynamic<
+  NonNullable<Parameters<typeof import("./evm-bridge-form").EvmBridgeForm>[0]>
+>(() => import("./evm-bridge-form").then((m) => ({ default: m.EvmBridgeForm })), {
+  loading: () => <FormPlaceholder />,
+});
+const SolanaBridgeForm = dynamic<
+  NonNullable<Parameters<typeof import("./solana-bridge-form").SolanaBridgeForm>[0]>
+>(() => import("./solana-bridge-form").then((m) => ({ default: m.SolanaBridgeForm })), {
+  loading: () => <FormPlaceholder />,
+});
+const AptosBridgeForm = dynamic<
+  NonNullable<Parameters<typeof import("./aptos-bridge-form").AptosBridgeForm>[0]>
+>(() => import("./aptos-bridge-form").then((m) => ({ default: m.AptosBridgeForm })), {
+  loading: () => <FormPlaceholder />,
+});
+const HyperliquidBridgeForm = dynamic<
+  NonNullable<Parameters<typeof import("./hyperliquid-bridge-form").HyperliquidBridgeForm>[0]>
+>(() => import("./hyperliquid-bridge-form").then((m) => ({ default: m.HyperliquidBridgeForm })), {
+  loading: () => <FormPlaceholder />,
+});
+const SuiTransfer = dynamic<
+  NonNullable<Parameters<typeof import("../../app/sui/sui-client").SuiTransfer>[0]>
+>(() => import("../../app/sui/sui-client").then((m) => ({ default: m.SuiTransfer })), {
+  loading: () => <FormPlaceholder />,
+});
 
 /**
  * The bridge screen: the hero, the one plate that moves money, and what stands behind it.
@@ -513,9 +555,17 @@ export function HomeClient({ children }: { children?: React.ReactNode }) {
     if (next && next !== from) setFrom(next as SourceId);
   }, [connections, sources, busy, from]);
 
+  const sourceBalances = useSourceBalances(sources, connections, busy);
+
   const sourcePicker = (
     <div className="mb-6">
-      <SendTiles map={routeMap} ends={ends} onChange={onEnds} disabled={busy} />
+      <SendTiles
+        map={routeMap}
+        ends={ends}
+        onChange={onEnds}
+        {...(sourceBalances ? { balances: sourceBalances } : {})}
+        disabled={busy}
+      />
     </div>
   );
 
@@ -541,12 +591,12 @@ export function HomeClient({ children }: { children?: React.ReactNode }) {
         </header>
 
         {from === "stellar" && !isCctpRailConfigured && (
-          <Reveal delay={80} className="mt-10">
+          <div className="mt-10">
             <Notice tone="alarm" title="Bridging is not available yet">
               The bridge contract is not configured for this deployment, so no transfer can be
               started. Nothing has been sent.
             </Notice>
-          </Reveal>
+          </div>
         )}
 
         <div className="mt-[14px]">

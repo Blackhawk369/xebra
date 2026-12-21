@@ -52,6 +52,44 @@ export const POPULAR = [
   "sui",
 ] as const;
 
+/**
+ * Extra search terms per chain key: common short names, former names, and native gas token
+ * symbols, so searching "optimism", "pol", "matic", "hype", "xlm", "sol", "arb", "avax", or
+ * "eth" finds the expected network even when the display name uses another label.
+ */
+export const CHAIN_ALIASES: Readonly<Record<string, readonly string[]>> = {
+  stellar: ["xlm", "lumens"],
+  sui: ["sui"],
+  aptos: ["apt"],
+  solana: ["sol"],
+  arc: ["usdc"],
+  avalanche: ["avax", "c-chain"],
+  optimism: ["optimism", "op", "eth"],
+  arbitrum: ["arb", "arbitrum one", "eth"],
+  base: ["eth"],
+  polygon: ["pol", "matic", "pos"],
+  unichain: ["uni", "eth"],
+  codex: ["eth"],
+  sonic: ["s", "ftm", "fantom"],
+  worldchain: ["wld", "world", "eth"],
+  monad: ["mon"],
+  sei: ["sei"],
+  xdc: ["xdc", "xinfin"],
+  hyperevm: ["hype", "hyperliquid"],
+  hyperliquid: ["hype", "hypercore"],
+  ethereum: ["eth", "mainnet"],
+  linea: ["eth"],
+  plume: ["plume"],
+  edge: ["edge"],
+  cronos: ["cro"],
+  plasma: ["xpl"],
+  xlayer: ["okb", "xlayer"],
+  injective: ["inj"],
+  morph: ["eth"],
+  pharos: ["pharos"],
+  ink: ["eth"],
+};
+
 export interface ChainGroup {
   title: "Your money" | "Popular" | "All networks";
   keys: string[];
@@ -61,13 +99,20 @@ export function chainGroups(
   keys: readonly string[],
   opts: {
     names: Readonly<Record<string, string>>;
+    aliases?: Readonly<Record<string, readonly string[]>>;
     balances?: Readonly<Record<string, number>>;
     query: string;
   },
 ): ChainGroup[] {
   const q = opts.query.trim().toLowerCase();
   const name = (k: string) => opts.names[k] ?? k;
-  const shown = keys.filter((k) => name(k).toLowerCase().includes(q));
+  const aliases = opts.aliases ?? CHAIN_ALIASES;
+  const matches = (k: string) => {
+    if (!q) return true;
+    if (name(k).toLowerCase().includes(q)) return true;
+    return (aliases[k] ?? []).some((alias) => alias.toLowerCase().includes(q));
+  };
+  const shown = keys.filter(matches);
   const bal = opts.balances ?? {};
   const mine = shown.filter((k) => (bal[k] ?? 0) > 0).sort((a, b) => (bal[b] ?? 0) - (bal[a] ?? 0));
   const popular = POPULAR.filter((k) => shown.includes(k) && !mine.includes(k));

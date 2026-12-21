@@ -11,19 +11,39 @@ minutes. It is the same list the API checks every quote and transfer against.
 
 ## Where the list comes from
 
-Routes are not a configuration file. Each source has its own rule:
+Routes are not a configuration file. Each source has its own rule, and the API answers with
+whatever the rules give right now, so the table above is the list to trust, not a count written
+here.
 
 - **From Stellar**, the destinations are the ones Xebra's fee contract on Stellar has committed, read
   from the contract. A new destination takes a 48-hour public wait on the contract before it can be
-  used, and appears here once that wait is over. Stellar offers Standard only.
-- **From EVM chains**, the routes run through Arc: Arc sends to the EVM chains and Solana that
-  Xebra has switched on, and other EVM chains can send into Arc where that direction is switched on.
-  Fast appears where Circle offers Fast Transfer for burns on the source chain.
-- **From Sui**, the one destination is Stellar, Standard only.
+  used, and appears here once that wait is over. Circle delivers to the EVM chains and Solana. Sui
+  is listed once it is switched on and committed on the contract as a destination Circle does not
+  deliver to; Xebra's Sui relayer or the recipient completes it. Standard only.
+- **From an EVM chain**, the destinations come from switches Xebra sets per chain:
+  - Arc sends to the EVM chains and Solana it is switched on for, and other EVM chains can send
+    into Arc where that direction is on.
+  - EVM chains in the mesh send to every other chain in the mesh, without going through Arc.
+  - An EVM chain can also be switched on to send to Solana.
 
-Destinations are where the USDC is minted: Stellar, Solana and the EVM chains. Solana is a
-destination only. Sui is a source only, because Circle's Forwarding Service does not deliver to it
-(see [Forwarding](/docs/concepts/forwarding)).
+  Circle delivers all of these. EVM chains, Arc included, can also be switched on to send to
+  Stellar or Sui; Circle does not deliver there, so Xebra's relayer completes the mint, or the
+  recipient claims it. Fast appears where Circle offers Fast Transfer for burns on the source chain;
+  Stellar and Sui destinations are Standard only.
+- **From Sui**, Stellar, completed by Xebra's relayer, and the EVM chains and Solana Xebra has
+  switched on, delivered by Circle. Standard only.
+- **From Solana**, Stellar, completed by Xebra's relayer, and the EVM chains Xebra has switched on,
+  delivered by Circle. Standard only.
+- **From Aptos**, the chains Xebra has switched on: EVM chains and Solana, delivered by Circle, and
+  Stellar, completed by Xebra's relayer. Standard only.
+- **From Hyperliquid**, a HyperCore withdrawal to every chain Circle delivers to: Solana and the EVM
+  chains Circle's Forwarding Service reaches, except HyperEVM itself. Listed only while Xebra's fee
+  address on Hyperliquid is set. Standard only.
+
+Destinations are where the USDC is minted: Stellar, Sui, Solana and the EVM chains. Into Stellar and
+Sui, Circle's Forwarding Service does not deliver, so Xebra completes the mint, and anyone can
+claim it if that stalls (see [Forwarding](/docs/concepts/forwarding) and
+[Recovery](/docs/concepts/recovery)).
 
 ## Chain names
 
