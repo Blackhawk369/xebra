@@ -7,6 +7,7 @@ import {
   usdcChainOf,
 } from "@xebra/sdk/intents";
 import { PlanInputError } from "./errors";
+import { notifyDeposit } from "./notify";
 import * as oneclick from "./oneclick";
 import { RECIPIENT_RULES, recipientProblem } from "./recipients";
 import { type XrpAccount, xrpAccount, xrpDeliveryProblem } from "./xrpl";
@@ -425,5 +426,10 @@ export async function track(depositAddress: string, sourceTx?: string, from = "s
     sourceTx ? xebra.getTransfer(chain, sourceTx).catch(() => null) : Promise.resolve(null),
     oneclick.status(depositAddress).catch(() => null),
   ]);
+  // The mint is on the deposit chain and 1Click has not said it saw it: tell it which one it is.
+  const mint = xebraLeg?.deliveryTx;
+  if (mint && (!intentsLeg || intentsLeg.status === "PENDING_DEPOSIT")) {
+    await notifyDeposit(depositAddress, mint);
+  }
   return { xebra: xebraLeg, intents: intentsLeg };
 }
