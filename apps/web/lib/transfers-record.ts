@@ -159,7 +159,8 @@ export function parseRecord(raw: unknown): TransfersRecord | null {
     round(transfers.filter((t) => t.coin === coin).reduce((s, t) => s + (f(t) ?? 0), 0));
   const byCoin: Totals["byCoin"] = {};
   for (const t of transfers) {
-    const c = (byCoin[t.coin] ??= { transfers: 0, sent: 0, xebraFees: 0 });
+    byCoin[t.coin] ??= { transfers: 0, sent: 0, xebraFees: 0 };
+    const c = byCoin[t.coin] as Totals["byCoin"][string];
     c.transfers += 1;
     c.sent = round(c.sent + (t.amount ?? 0));
     c.xebraFees = round(c.xebraFees + (t.xebraFee ?? 0));
