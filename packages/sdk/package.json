@@ -47,7 +47,8 @@
     "test:watch": "vitest",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p examples/tsconfig.json",
     "clean": "rm -rf dist .turbo",
-    "openapi": "tsup && node scripts/write-openapi.mjs"
+    "openapi": "tsup && node scripts/write-openapi.mjs",
+    "oft:verify": "tsup && node scripts/verify-oft.mjs"
   },
   "dependencies": {
     "@mysten/sui": "2.22.1",
