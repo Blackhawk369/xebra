@@ -71,7 +71,7 @@ jobs:
 
       # The hook bytes a burn must carry into the arrival contract. The same vector is asserted by
       # the contract's own tests in the soroban job.
-      - run: node --test scripts/arrival/hook.test.mjs
+      - run: node --test scripts/arrival/hook.test.mjs scripts/arrival/explain.test.mjs
 
       # The docs site: the build compiles every SDK sample (Twoslash) and generates the API
       # reference from packages/sdk/openapi.json; the link check fails on any broken page or anchor.

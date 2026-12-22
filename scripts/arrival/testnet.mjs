@@ -23,6 +23,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { explain } from "./explain.mjs";
 import { buildArrivalBurn } from "./hook.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -215,14 +216,14 @@ async function build(source, contractId, method, args) {
     .build();
 }
 
-function explain(error) {
-  // A deposit is not caught, so an adapter's or vault's own error code comes through as it is:
-  // its number can collide with the arrival contract's.
-  if (/contract call failed", ?"?deposit/.test(error)) {
-    return `The deposit failed, so nothing was minted and the message is still unused. Try again later, or the beneficiary can run this with --plain and their own --source. ${error.split("\n")[0]}`;
-  }
-  const code = error.match(/Error\(Contract, #(\d+)\)/)?.[1];
-  return (ERRORS[code] ? `${ERRORS[code]} ` : "") + error.split("\n")[0];
+/** The functions whose calls failed, as the simulation's diagnostic events record them. */
+function failedCalls(sim) {
+  return (sim.events ?? []).flatMap((e) => {
+    const body = e.event().body().v0();
+    if (String(sdk.scValToNative(body.topics()[0])) !== "error") return [];
+    const data = sdk.scValToNative(body.data());
+    return Array.isArray(data) && data[0] === "contract call failed" ? [String(data[1])] : [];
+  });
 }
 
 const plainValue = (v) =>
@@ -253,7 +254,9 @@ async function arrive(arcTx) {
   ]);
   const sim = await server.simulateTransaction(tx);
   if (sdk.rpc.Api.isSimulationError(sim)) {
-    console.log(`${method} would fail, so nothing was sent.\n${explain(sim.error)}`);
+    console.log(
+      `${method} would fail, so nothing was sent.\n${explain(sim.error, failedCalls(sim), ERRORS)}`,
+    );
     process.exitCode = 1;
     return;
   }

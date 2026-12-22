@@ -25,6 +25,10 @@ rolls back, the mint included, and the CCTP message stays unused. Then either:
 - submit `arrive` again later, or
 - **the beneficiary** signs `arrive_plain` and takes plain USDC.
 
+**One cause does not clear with time.** `min_shares` is fixed when the burn is signed, and a yield
+vault's share price rises, so a transfer submitted late can ask for more shares than the vault will
+ever give again. Whoever builds the burn must set `min_shares` with a margin below today's quote.
+
 Nobody else can choose plain USDC. **A contract beneficiary that cannot sign has no plain exit: if its
 deposit keeps failing, the transfer is stuck.** So is the transfer of an account holder who has lost
 their key.
@@ -119,8 +123,9 @@ mistake. The only guard is the burn builder: `buildArrivalBurn` always names the
 ## Submitting `arrive`
 
 Stock simulate, assemble and send works, with no resource padding. (The earlier version needed extra
-write bytes because of the rolled-back `try`.) The one `try` left around a write is the fee transfer,
-and a dropped fee was checked too. A submitter who under-declares footprint or CPU, or calls through a
+write bytes because of the rolled-back `try`.) Two writes are still in a `try`: the fee
+transfer, where a failure drops the fee (checked too), and the final USDC delivery, where a failure
+reverts everything. A submitter who under-declares footprint or CPU, or calls through a
 chain of contracts, gets a failed transaction, never a different outcome.
 
 A failing deposit fails at simulation, so a submitter sends nothing and pays nothing.
