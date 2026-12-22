@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { chainGroups, choose, pickable } from "./route-map";
+import { CHAIN_NAMES } from "../components/bridge/chain-glyph";
+import { CHAIN_ALIASES, chainGroups, choose, pickable } from "./route-map";
 
 const MAP = {
   stellar: ["solana", "base", "sui"],
@@ -100,5 +101,36 @@ describe("chainGroups: Your money, Popular, All networks A-Z", () => {
       { title: "Popular", keys: ["solana"] },
     ]);
     expect(chainGroups(["sui"], { names: NAMES, query: "zz" })).toEqual([]);
+  });
+
+  it("matches nicknames and native gas token tickers via CHAIN_ALIASES (#372)", () => {
+    const keys = [
+      "optimism",
+      "polygon",
+      "hyperevm",
+      "ethereum",
+      "arbitrum",
+      "avalanche",
+      "stellar",
+      "solana",
+    ];
+    const search = (query: string) =>
+      chainGroups(keys, { names: CHAIN_NAMES, query }).flatMap((g) => g.keys);
+
+    expect(search("optimism")).toContain("optimism");
+    expect(search("pol")).toContain("polygon");
+    expect(search("matic")).toContain("polygon");
+    expect(search("hype")).toContain("hyperevm");
+    expect(search("eth")).toContain("ethereum");
+    expect(search("arb")).toContain("arbitrum");
+    expect(search("avax")).toContain("avalanche");
+    expect(search("xlm")).toContain("stellar");
+    expect(search("sol")).toContain("solana");
+  });
+
+  it("defines an alias entry for every chain in CHAIN_NAMES", () => {
+    for (const chain of Object.keys(CHAIN_NAMES)) {
+      expect(CHAIN_ALIASES[chain]?.length ?? 0, `missing aliases for ${chain}`).toBeGreaterThan(0);
+    }
   });
 });

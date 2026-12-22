@@ -160,8 +160,8 @@ export async function handle<I, O>(
     /** `gate` is who the guard says is asking: a valid API key's id, or null without one. */
     run(input: I, gate: Gate): Promise<O>;
     output: Parser<O>;
-    /** `Cache-Control` for a success. */
-    cache?: string;
+    /** `Cache-Control` for a success, or how to choose it from the answer. */
+    cache?: string | ((output: O) => string);
     /** Identify and count the caller before anything is read. Refusals are problems like any other. */
     guard: Guard;
   },
@@ -192,7 +192,8 @@ export async function handle<I, O>(
       headers: {
         ...CORS,
         ...(gate?.headers ?? {}),
-        "Cache-Control": opts.cache ?? "no-store",
+        "Cache-Control":
+          (typeof opts.cache === "function" ? opts.cache(checked.data) : opts.cache) ?? "no-store",
       },
     });
   } catch (err) {

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import {
   ARC_PEERS,
   type DomainForwardConfig,
@@ -9,6 +11,7 @@ import { describe, expect, it } from "vitest";
 import { type Doc, buildDocs } from "./docs";
 import { HUBS } from "./hub-list";
 import { llmsTxt } from "./llms";
+import { OG_PAGES } from "./og";
 import { type SiteFlags, offeredRoutes } from "./routes";
 
 const cfg = (cap: bigint, forward = true): DomainForwardConfig => ({
@@ -66,13 +69,15 @@ const page = (path: string): Doc => {
 const routeLinks = (doc: Doc) =>
   [...new Set([...doc.markdown.matchAll(/\]\(\/bridge\/([a-z-]+)\)/g)].map((m) => m[1]))].sort();
 
-describe("the four hub pages", () => {
-  it("are Stellar and Sui, in and out", () => {
+describe("the hub pages", () => {
+  it("are Stellar and Sui, in and out, and Solana and Aptos, out", () => {
     expect(HUBS.map((h) => h.path)).toEqual([
       "/usdc-to-stellar",
       "/usdc-from-stellar",
       "/usdc-to-sui",
       "/usdc-from-sui",
+      "/usdc-from-solana",
+      "/usdc-from-aptos",
     ]);
   });
 
@@ -85,6 +90,15 @@ describe("the four hub pages", () => {
       expect(expected.length, hub.path).toBeGreaterThan(1);
       expect(routeLinks(page(hub.path)), hub.path).toEqual(expected);
     }
+  });
+
+  it("say how to send to an exchange that needs a memo", () => {
+    const markdown = page("/usdc-to-stellar").markdown;
+    expect(markdown).toContain("starting with M works as it is");
+    expect(markdown).toContain('numeric memo ID, paste the address and type the number under "Add');
+    expect(markdown).toContain("A text memo cannot be carried yet");
+    expect(markdown).toContain("send a small amount first");
+    expect(markdown).not.toContain("no field for a memo");
   });
 
   it("follow the contract: a destination it has not committed is not offered from Stellar", () => {
@@ -196,5 +210,155 @@ describe("the four hub pages", () => {
     expect(page("/usdc-from-stellar").markdown).toContain("| 10,000 USDC | 1.00 USDC |");
     expect(page("/usdc-from-stellar").markdown).toContain("0.45");
     expect(page("/usdc-from-sui").markdown).toContain("a little SUI");
+  });
+});
+
+describe("the Solana and Aptos hub pages", () => {
+  const fromRoutes = (chain: string) => routes.filter((r) => r.from === chain);
+  const solana = page("/usdc-from-solana");
+  const aptos = page("/usdc-from-aptos");
+
+  it("are generated from the live routes: every pair, and nothing the build does not offer", () => {
+    for (const [doc, chain] of [
+      [solana, "solana"],
+      [aptos, "aptos"],
+    ] as const) {
+      const expected = fromRoutes(chain)
+        .map((r) => r.slug)
+        .sort();
+      expect(expected.length, chain).toBeGreaterThan(20);
+      expect(routeLinks(doc), chain).toEqual(expected);
+    }
+    // Solana reaches Stellar and the EVM chains; Aptos adds Solana. Neither lists itself, Sui or Aptos.
+    expect(routeLinks(solana)).toContain("solana-to-stellar");
+    expect(routeLinks(solana)).not.toContain("solana-to-aptos");
+    expect(routeLinks(aptos)).toContain("aptos-to-solana");
+    expect(routeLinks(aptos)).not.toContain("aptos-to-sui");
+  });
+
+  it("follow the switches: a chain that is not offered is not linked, and a hub with no route has no page", () => {
+    const narrow = buildDocs(
+      offeredRoutes(COMMITTED, {
+        ...LIVE,
+        solanaSendsTo: ["stellar", "base"],
+        aptosSendsTo: [],
+      }),
+      false,
+    );
+    const solanaPage = narrow.find((d) => d.path === "/usdc-from-solana");
+    expect(
+      [...(solanaPage?.markdown.matchAll(/\]\(\/bridge\/([a-z-]+)\)/g) ?? [])].map((m) => m[1]),
+    ).toEqual(["solana-to-base", "solana-to-stellar"]);
+    expect(narrow.some((d) => d.path === "/usdc-from-aptos")).toBe(false);
+    for (const d of narrow) expect(d.markdown, d.path).not.toContain("](/usdc-from-aptos)");
+  });
+
+  it("name the wallets, the fee rule and what the bridge says about time", () => {
+    expect(solana.markdown).toContain("Phantom, Solflare or Backpack");
+    expect(solana.markdown).toContain("about 0.0035 SOL");
+    expect(solana.markdown).toContain("0.01 USDC plus 0.01% of the amount");
+    expect(solana.markdown).toContain("| 100 USDC | 0.02 USDC |");
+    expect(solana.markdown).toContain("usually takes a minute or two");
+    expect(aptos.markdown).toContain("Petra or Nightly");
+    expect(aptos.markdown).toContain("A little APT");
+    expect(aptos.markdown).toContain("0.01 USDC plus 0.01% of the amount");
+    expect(aptos.markdown).toContain("| 100 USDC | 0.02 USDC |");
+    expect(aptos.markdown).toContain("usually takes a few minutes");
+  });
+
+  it("say what is different about each chain", () => {
+    // Solana: one signature, the fee in the same transaction. Aptos: the burn, then the fee, asked twice.
+    expect(solana.markdown).toContain("there is no second prompt");
+    expect(solana.markdown).not.toContain("asks for Xebra's fee as a separate transaction");
+    expect(aptos.markdown).toContain("asks for Xebra's fee as a separate transaction");
+    expect(aptos.faq?.map((f) => f.q)).toContain("Why does my wallet ask twice?");
+    expect(aptos.faq?.find((f) => f.q === "Why does my wallet ask twice?")?.a).toContain(
+      "Xebra's fee is a second one",
+    );
+    // Aptos can reach Solana, where Circle may open an account for a higher fee.
+    expect(aptos.markdown).toMatch(
+      /\| \[Solana\]\(\/bridge\/aptos-to-solana\) \| Circle delivers it \| .* if it opens a Solana account \|/,
+    );
+    expect(solana.markdown).not.toContain("if it opens a Solana account");
+  });
+
+  it("say how a transfer into Stellar is finished, and send no one to claim a Stellar mint", () => {
+    for (const doc of [solana, aptos]) {
+      expect(doc.markdown, doc.path).toContain("(/usdc-to-stellar#trustline)");
+      expect(doc.markdown, doc.path).toContain("Send at least 1.02 USDC");
+      expect(doc.markdown, doc.path).toContain(
+        "| Stellar | Xebra's relayer completes the mint | Nothing |".replace(
+          "| Stellar |",
+          `| [Stellar](/bridge/${doc === solana ? "solana" : "aptos"}-to-stellar) |`,
+        ),
+      );
+      expect(doc.markdown, doc.path).toContain("The claim page does not submit mints on Stellar.");
+    }
+  });
+
+  it("say the recipient of a chain Circle does not deliver to must claim it", () => {
+    expect(solana.markdown).toMatch(
+      /\[Injective\]\(\/bridge\/solana-to-injective\) \| The recipient claims it \| Nothing/,
+    );
+    expect(solana.markdown).toMatch(
+      /\[Base\]\(\/bridge\/solana-to-base\) \| Circle delivers it \| 0\.50 USDC/,
+    );
+  });
+
+  it("point a stuck transfer at the claim page for the chains where it works", () => {
+    expect(solana.markdown).toContain("choose Solana as the chain you burned on");
+    expect(aptos.markdown).toContain("choose Aptos, paste the transaction hash");
+  });
+
+  it("claim no finality time and no maximum, which nothing in the code states", () => {
+    for (const doc of [solana, aptos]) {
+      expect(doc.markdown, doc.path).not.toContain("is final");
+      expect(doc.markdown, doc.path).not.toMatch(/at most [\d,.]+ USDC (per|a) transfer/);
+      expect(doc.markdown, doc.path).not.toContain("no maximum");
+    }
+  });
+
+  it("copy no sentence from the Stellar or Sui hubs, or from each other", () => {
+    const sentences = (markdown: string) =>
+      markdown
+        .split("\n")
+        .map((l) => l.replace(/^[-\d.\s]+/, "").trim())
+        .filter((l) => l.length >= 45 && !l.startsWith("|") && !l.startsWith("#"));
+    const others = (path: string) =>
+      HUBS.filter((h) => h.path !== path).map((h) => [h.path, page(h.path).markdown] as const);
+    const repeated: string[] = [];
+    for (const doc of [solana, aptos]) {
+      for (const line of sentences(doc.markdown)) {
+        for (const [otherPath, other] of others(doc.path)) {
+          if (other.includes(line))
+            repeated.push(`${doc.path} repeats a line of ${otherPath}: ${line}`);
+        }
+      }
+    }
+    expect(repeated).toEqual([]);
+  });
+
+  it("are written within search limits, with a breadcrumb, questions and a Markdown copy", () => {
+    for (const doc of [solana, aptos]) {
+      expect(`${doc.title} · Xebra`.length, doc.title).toBeLessThanOrEqual(60);
+      expect(doc.description.length).toBeGreaterThan(50);
+      expect(doc.description.length).toBeLessThanOrEqual(160);
+      expect(doc.markdownPath).toBe(`${doc.path}.md`);
+      expect(doc.route).toBeUndefined();
+      expect(doc.faq?.length).toBeGreaterThanOrEqual(3);
+    }
+    expect(solana.title).toBe("Bridge USDC from Solana to Ethereum, Base and more");
+    expect(aptos.title).toBe("Bridge USDC from Aptos to Ethereum, Base and more");
+  });
+
+  it("are linked from the footer's guides, with a page file and an image each", () => {
+    const footer = readFileSync(join(process.cwd(), "components/site/site-footer.tsx"), "utf8");
+    for (const chain of ["solana", "aptos"]) {
+      expect(footer).toContain(`href: "/usdc-from-${chain}"`);
+      const pageFile = readFileSync(join(process.cwd(), `app/usdc-from-${chain}/page.tsx`), "utf8");
+      expect(pageFile).toContain(`<DocPage path="/usdc-from-${chain}" />`);
+      expect(pageFile).toContain(`docMetadata("/usdc-from-${chain}")`);
+      expect(Object.keys(OG_PAGES)).toContain(`usdc-from-${chain}`);
+    }
   });
 });

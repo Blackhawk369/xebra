@@ -7,11 +7,11 @@ import { ENDPOINT_NAMES } from "../../../lib/seo/routes";
 
 /**
  * One page per route the bridge offers: `/bridge/stellar-to-solana`. Built for the routes live at
- * deploy time and regenerated daily, so a Stellar chain committed on the contract after a deploy
- * gets its page within a day. Daily, not hourly: crawlers visit all of these, and each regeneration
+ * deploy time and regenerated weekly, so a Stellar chain committed on the contract after a deploy
+ * gets its page within a week, or at the next deploy. Weekly, not daily: crawlers visit all of these, and each regeneration
  * costs function CPU. A route the bridge does not offer is a 404, never a promise.
  */
-export const revalidate = 86400;
+export const revalidate = 604800;
 export const dynamicParams = true;
 
 export async function generateStaticParams() {

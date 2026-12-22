@@ -242,7 +242,8 @@ export interface BuildDeps {
     recipient: string;
     maxFee: bigint;
     /** Xebra's flat fee, to `owner`'s USDC account in the same transaction. */
-    fee?: { owner: string; amount: bigint };
+    /** `rule`: the fee-table rule that priced it, named in the memo. */
+    fee?: { owner: string; amount: bigint; rule?: string };
   }): Promise<TransferStep>;
   /** The Stellar mint of a Solana burn into Stellar, with `payer` paying the fee. */
   solanaStellarClaim?(

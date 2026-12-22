@@ -135,6 +135,7 @@ function fake1Click(o: { directSwap?: "none" | string } = {}) {
     }
     if (u.pathname === "/v0/submit-intent") return json({ intentHash: "H", correlationId: "c" });
     if (u.pathname === "/v0/status") return json({ status: "SUCCESS" });
+    if (u.pathname === "/v0/deposit/submit") return json({ status: "KNOWN_DEPOSIT_TX" });
     return json({ message: "not found" }, 404);
   });
   return { fetch: fetch as unknown as typeof globalThis.fetch, calls };
@@ -198,6 +199,17 @@ describe("1Click answers that are not what Xebra reads", () => {
     await expect(answering("/v0/tokens", { tokens: [] }).estimate(REQ)).rejects.toMatchObject({
       code: "invalid_response",
     });
+  });
+});
+
+describe("submitDeposit", () => {
+  it("tells 1Click the mint that paid a deposit address", async () => {
+    const one = fake1Click();
+    const rb = createRebalancer({ xebra: fakeXebra(), fetch: one.fetch, now: () => NOW });
+    await rb.submitDeposit("0xdep", "0xmint");
+    expect(one.calls.map(({ path, body }) => ({ path, body }))).toEqual([
+      { path: "/v0/deposit/submit", body: { txHash: "0xmint", depositAddress: "0xdep" } },
+    ]);
   });
 });
 

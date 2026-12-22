@@ -40,6 +40,18 @@ the same transaction, or the whole transaction reverts and the user keeps every 
 wrapper does hold it, within one transaction, because Circle's EVM messenger burns from the caller;
 see [`SECURITY.md`](./SECURITY.md).)
 
+## How to run
+
+Requires Node.js >= 22 and pnpm 9. Copy and run from the repository root:
+
+```bash
+pnpm install && cp .env.production.example .env.production && pnpm --filter "./packages/*" build && pnpm --filter @xebra/web dev
+```
+
+Opens at **http://localhost:3000**.
+
+> **Mainnet warning:** `pnpm dev` points the UI at real money on mainnet. Browsing is safe — quotes are read-only and nothing moves until a signature — but a signed transaction spends real USDC.
+
 ## Into NEAR Intents
 
 Xebra can carry the USDC leg of a NEAR Intents swap from chains that 1Click does not quote, such as
@@ -62,19 +74,21 @@ First mainnet runs: Stellar to NEAR on 2026-11-12, 36 seconds
 
 ## Status
 
+*Checked against [`/v1/routes`](https://api.xebra.exchange/v1/routes), `deployments/mainnet.json`, `.env.production.example`, and `.github/workflows/ci.yml` on **2026-12-18**.*
+
 | | |
 |---|---|
+| Live routes | **706 routes** across **29 source chains** and **28 destination chains** ([`/v1/routes`](https://api.xebra.exchange/v1/routes)) |
 | Wrapper contract | **v2 live on Stellar mainnet** — `CCPVTWII2TW6VVSVA4JQ2KFHICGBG4QVAHPIGUPSIW3E4VNPUI4Y2WQR` ([`deployments/mainnet.json`](./deployments/mainnet.json), `cctpWrapperV2`). v1 (`CCNWLGFM…`) is retired |
-| Corridor | Stellar → Solana and Stellar → Arc; Stellar → Base proposed on 2026-10-15 (committable 2026-10-17), Monad next. **Real transfers have completed end to end**, first through v1 and a relay, then through v2 and Circle's forwarder. One burn is unrecoverable forever — see [`writeups/01-the-lost-dollar.md`](./writeups/01-the-lost-dollar.md) |
-| Delivery | Circle's Forwarding Service. There is no relay and no hot wallet; a failed forward is claimed by its owner at `/claim` |
-| Sui → Stellar | **Pilot, off by default.** Two real 1 USDC transfers completed on mainnet on 2026-11-06: the first with the mint submitted by hand, the second finished from the user's own Stellar wallet, paying the fee themselves (the flow the page's claim button performs; the chain cannot show which client sent it). Shown as a source on the bridge screen when switched on. Automatic completion by a relayer is not switched on. Records and transaction links in [`docs/sui.md`](./docs/sui.md#first-real-transfer-2026-11-06-finished-by-hand) |
-| Routes around Arc | Arc → 14 EVM chains and Solana are live. Proven on testnet (2026-10-14); first mainnet transfer Arc → Base on 2026-10-15. EVM chains → Arc is built and switched off |
-| Arc fee wrapper | **Deployed on Arc mainnet** — `0x11b30470DAE40B2Fc27b7AA90dc58e6B4fE9f4c3` (`deployments/mainnet.json`, `arcWrapper`), in use by the site and `/v1`. One mainnet transfer so far (2.80 USDC, Arc → Base, 2026-11-13); five on Arc testnet. Arc → Ethereum, Linea, Plume, EDGE, Cronos, Plasma and X Layer are not on its list and are refused ([`docs/go-live.md`](./docs/go-live.md#turning-on-the-arc-wrapper)) |
+| Stellar corridors | **8 destinations out of Stellar** (`arbitrum`, `arc`, `base`, `monad`, `optimism`, `polygon`, `solana`, `sui`) and **28 source chains into Stellar** (including `sui`, `solana`, `aptos`, `arc`, and 24 EVM chains). One early v1 burn is unrecoverable forever — see [`writeups/01-the-lost-dollar.md`](./writeups/01-the-lost-dollar.md) |
+| Delivery | Circle's Forwarding Service delivers to supported EVM chains and Solana. Because Circle does not forward into Stellar or Sui, Xebra runs relayers to finish transfers into Stellar and Sui; any unforwarded or failed delivery can also be finished at `/claim` |
+| Sui corridors | **Live** — **24 destinations from Sui** (including `sui → stellar` and `sui → arc`) and **26 sources into Sui** in `/v1/routes`. Historical mainnet pilot notes remain in [`docs/sui.md`](./docs/sui.md#first-real-transfer-2026-11-06-finished-by-hand) |
+| Routes around Arc | **27 destinations from Arc** (`solana`, `stellar`, `sui`, and 24 EVM chains) and **4 sources into Arc** (`aptos`, `solana`, `stellar`, `sui`) are live in `/v1/routes`. EVM chains → Arc are built (`NEXT_PUBLIC_ARC_RECEIVES_FROM`) and currently switched off |
+| Arc fee wrapper | **Deployed on Arc mainnet** — `0x11b30470DAE40B2Fc27b7AA90dc58e6B4fE9f4c3` ([`deployments/mainnet.json`](./deployments/mainnet.json), `arcWrapper`, 15 domains configured in `deployments/mainnet.json`). Arc → Ethereum, Linea, Plume, EDGE, Cronos, Plasma and X Layer are listed but not on the wrapper's allowlist and are refused today ([`docs/go-live.md`](./docs/go-live.md#turning-on-the-arc-wrapper)); Injective, Morph and Pharos skip the wrapper as claim-only routes, as do Arc → Stellar and Arc → Sui |
 | Frontend | **Live** — [xebra.exchange](https://xebra.exchange/) |
-| CI | lint, typecheck, `vitest`, `cargo test` and `forge test` on every push |
+| CI | `biome` lint, `typecheck`, `vitest`, `apps/web` build, docs build + link check + Playwright mobile/axe checks, `cargo test`, and `forge test` on every push |
 
-What is left before someone who is not us can bridge — and which parts need an account, a key or a
-decision rather than code — is [`docs/go-live.md`](./docs/go-live.md).
+For the historical October 2026 launch checklist, see [`docs/go-live.md`](./docs/go-live.md).
 
 ## How a transfer works
 
@@ -124,29 +138,13 @@ Both are explained in [`contracts/stellar-cctp-wrapper/README.md`](./contracts/s
 
 ## Routes around Arc
 
-Arc sends to Avalanche, OP Mainnet, Arbitrum, Base, Polygon, Unichain, Codex, Sonic, World Chain,
-Monad, Sei, XDC, HyperEVM and Ink, and to Solana. The wallet approves
-`contracts/arc-evm/src/XebraCctpWrapper.sol` for the amount and calls `bridge`: Stellar's fee (0.01%,
-0.01 USDC floor, Circle's delivery fee paid out of it), 1 to 100 USDC, the per-destination caps and
-the 48-hour governance are enforced on chain, and the wrapper burns through Circle with the forwarding
-hook, so Circle mints on the destination. The page applies its own bounds before signing too
-(`packages/sdk/src/core/fees/evm.ts`), and every constant is pinned in
-`packages/network-config/src/evm-chains.ts` and re-read from the chains by `pnpm check:evm`. The
-wrapper is on Arc mainnet, pinned in `XEBRA_WRAPPERS` and switched on by
-`NEXT_PUBLIC_ARC_USE_WRAPPER=1`. Other source chains, and a build without that flag, call Circle's
-`TokenMessengerV2` directly.
+As of **2026-12-18** ([`/v1/routes`](https://api.xebra.exchange/v1/routes)), Arc sends to **27 destinations** (24 EVM chains, Solana, Stellar, and Sui) and receives from **4 sources** (`aptos`, `solana`, `stellar`, and `sui`).
 
-Ethereum, Linea, Plume, EDGE, Cronos, Plasma and X Layer are offered from Arc but are not on the
-wrapper's list yet, so a transfer there is refused until each is added
-([`docs/go-live.md`](./docs/go-live.md#turning-on-the-arc-wrapper)). Injective, Morph and Pharos
-(Circle does not deliver to them) are claim-only routes that skip the wrapper, as do Arc → Stellar
-and Arc → Sui.
+For the 15 domains configured on the Arc fee wrapper (`contracts/arc-evm/src/XebraCctpWrapper.sol`, deployed on Arc mainnet at `0x11b30470DAE40B2Fc27b7AA90dc58e6B4fE9f4c3`, pinned in `XEBRA_WRAPPERS`, and switched on by `NEXT_PUBLIC_ARC_USE_WRAPPER=1`), the wallet approves the wrapper and calls `bridge`: Xebra's fee, per-destination caps, and 48-hour governance are enforced on chain, and the wrapper burns through Circle with the forwarding hook so Circle mints on the destination. The page applies its own bounds before signing too (`packages/sdk/src/core/fees/evm.ts`), and every constant is pinned in `packages/network-config/src/evm-chains.ts` and re-read from the chains by `pnpm check:evm`. Other source chains, and builds without that flag, call Circle's `TokenMessengerV2` directly.
 
-Two build-time lists switch them on, one direction at a time: `NEXT_PUBLIC_ARC_SENDS_TO` (chain
-names, `solana`, or `all`) and `NEXT_PUBLIC_ARC_RECEIVES_FROM` (EVM chains that may send into Arc).
-Production is built with `NEXT_PUBLIC_ARC_SENDS_TO=all`. `NEXT_PUBLIC_ARC_RECEIVES_FROM=all` adds
-every EVM chain into Arc (24 routes), priced like every other EVM route: Xebra's 0.01% plus 0.01
-USDC as its own transfer next to the burn, and Fast wherever Circle runs it from the source chain.
+Ethereum, Linea, Plume, EDGE, Cronos, Plasma and X Layer are listed from Arc in `/v1/routes` but are not on the wrapper's allowlist yet, so a transfer there from Arc is refused today ([`docs/go-live.md`](./docs/go-live.md#turning-on-the-arc-wrapper)). Injective, Morph and Pharos (not forwarded by Circle) skip the wrapper as claim-only routes, while Arc → Stellar and Arc → Sui skip the wrapper and are finished by Xebra's relayers or at `/claim`.
+
+Two build-time lists control the EVM directions around Arc: `NEXT_PUBLIC_ARC_SENDS_TO` (chain names, `solana`, or `all`) and `NEXT_PUBLIC_ARC_RECEIVES_FROM` (EVM chains that may send into Arc). EVM chains → Arc are built behind `NEXT_PUBLIC_ARC_RECEIVES_FROM` and currently switched off in `/v1/routes`.
 
 ## Stellar to the EVM chains
 
@@ -213,19 +211,17 @@ docker-compose.yml  anvil, Stellar quickstart, solana-test-validator, Postgres, 
 ```
 
 Nothing in `apps/web` reaches the container stack: the `/intent/[hash]` status page and its tRPC
-client were removed because they called an `apps/api` that production never ran. `lib/open-intent.ts` and `lib/build-open-intent-params.ts` are escrow-rail leftovers no page
-imports since the bridge screen was rebuilt around amount and destination alone.
+client were removed because they called an `apps/api` that production never ran.
 
 ## Getting started
 
+For the fastest start, run the one-command setup in [How to run](#how-to-run) (opens at `http://localhost:3000`):
+
 ```bash
-pnpm install
-cp .env.production.example .env.production   # public mainnet constants; never a secret
-pnpm --filter @xebra/web dev
+pnpm install && cp .env.production.example .env.production && pnpm --filter "./packages/*" build && pnpm --filter @xebra/web dev
 ```
 
-`pnpm dev` points the UI at real money. Browsing is safe — quotes are Soroban simulations and
-nothing moves until a signature — but a signed transaction spends real USDC.
+`.env.production.example` holds public mainnet constants only (never secrets). `pnpm dev` points the UI at real money: browsing is safe — quotes are Soroban simulations and nothing moves until a signature — but a signed transaction spends real USDC.
 
 Without Convex the app still runs, and counts its calls to Circle's Iris API per instance. To use
 the shared counter, give it a Convex deployment of your own. Convex bundles `@xebra/cctp-client`

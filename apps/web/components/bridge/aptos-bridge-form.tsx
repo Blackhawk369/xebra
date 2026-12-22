@@ -609,7 +609,7 @@ export function AptosBridgeForm({
                   tone: "info",
                   title: "Ready to send",
                   text: toStellar
-                    ? "Circle confirms it, then it is finished on Stellar."
+                    ? "It is checked, then it is finished on Stellar."
                     : `Circle moves it to ${nameOf(to)}.`,
                 }
               : undefined

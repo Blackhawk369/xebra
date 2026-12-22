@@ -10,7 +10,8 @@ import { relayerSecret } from "../../../../lib/sui-stellar/config";
  * What the bridge screen needs before it offers Solana as a source. Always 200, so a deployment
  * with the switch off answers `{ enabled: false }` rather than a 404 in the console.
  */
-export const dynamic = "force-dynamic";
+// Built once: env values only change with a new deployment.
+export const dynamic = "force-static";
 
 export function GET(): Response {
   const sends = solanaSends();
@@ -29,6 +30,5 @@ export function GET(): Response {
           stellarMinUsdc: formatUsdcAmount(SOLANA_STELLAR_MIN_UNITS),
         }
       : { enabled },
-    { headers: { "cache-control": "no-store" } },
   );
 }

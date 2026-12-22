@@ -1,4 +1,5 @@
 import {
+  Account,
   Address,
   BASE_FEE,
   Contract,
@@ -181,9 +182,13 @@ function hexBytes(hex: string): Buffer {
  */
 const NONCE_ALREADY_USED = "Error(Contract, #6908)";
 
-function mintCall(att: { message: string; attestation: string }) {
-  return new Contract(STELLAR_CCTP_FORWARDER).call(
-    "mint_and_forward",
+function mintCall(
+  att: { message: string; attestation: string },
+  contract: string = STELLAR_CCTP_FORWARDER,
+  method = "mint_and_forward",
+) {
+  return new Contract(contract).call(
+    method,
     nativeToScVal(hexBytes(att.message), { type: "bytes" }),
     nativeToScVal(hexBytes(att.attestation), { type: "bytes" }),
   );
@@ -211,6 +216,33 @@ export async function mintState(
     const sim = await server.simulateTransaction(tx);
     if (!rpc.Api.isSimulationError(sim)) return "open";
     return sim.error.includes(NONCE_ALREADY_USED) ? "delivered" : "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+
+/**
+ * `mintState` for a burn that mints to the arrival contract. A used nonce is refused by
+ * `receive_message` before anything else `arrive` does after it, so any other answer from the
+ * contract (a deposit that fails, no trustline yet) means it has not been completed. The source
+ * account is a placeholder: the recipient may be a contract, and a simulation signs nothing.
+ */
+export async function arrivalState(
+  att: { message: string; attestation: string },
+  arrivalContract: string,
+): Promise<"delivered" | "open" | "unknown"> {
+  try {
+    const source = new Account(Keypair.random().publicKey(), "0");
+    const tx = new TransactionBuilder(source, {
+      fee: BASE_FEE,
+      networkPassphrase: env.stellarNetworkPassphrase,
+    })
+      .addOperation(mintCall(att, arrivalContract, "arrive"))
+      .setTimeout(30)
+      .build();
+    const sim = await stellarRpc().simulateTransaction(tx);
+    if (!rpc.Api.isSimulationError(sim)) return "open";
+    return sim.error.includes(NONCE_ALREADY_USED) ? "delivered" : "open";
   } catch {
     return "unknown";
   }

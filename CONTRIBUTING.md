@@ -40,14 +40,19 @@ assuming a green suite means done.
 
 ## Scope
 
-The deployment path is the wrapper contract (v2), the Iris rate counter (`apps/web/convex/`), and
-the frontend (`apps/web`) — see the README's "Repo layout" for what's on it versus what's in the
-repo but not deployed (the Arc↔Stellar corridor and the container stack). PRs against either are
-welcome; just say in the PR which side you're touching, since the deployed side has a materially
-higher bar (see `SECURITY.md`).
+The deployed production surface includes:
+
+- **Web app, public `/v1` API, and MCP server** (`apps/web`)
+- **Documentation site** (`apps/docs`)
+- **Published TypeScript SDK** (`packages/sdk`, `@xebra/sdk` on npm)
+- **On-chain fee wrappers** (`contracts/stellar-cctp-wrapper-v2` on Stellar and `contracts/arc-evm` on Arc)
+- **Convex backend** (`apps/web/convex/` — Iris rate counter, API keys and rate limits)
+
+See the README's "Repo layout" for what is deployed versus what is in the repo but not deployed (such as the container stack). PRs against either are welcome; just say in the PR which side you're touching, since the deployed side has a materially higher bar (see `SECURITY.md`).
 
 ## Opening a PR
 
+- **Open your PR against `dev`.** Contributor PRs are merged into `dev` first and promoted to `main` on release.
 - One focused change per PR. Link an issue if there is one; open one first for anything nontrivial
   so the approach can be discussed before the code is written.
 - Explain *why*, not just what — the same standard the code comments in this repo hold themselves

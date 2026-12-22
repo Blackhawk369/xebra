@@ -765,8 +765,8 @@ export function SolanaBridgeForm({
                       text:
                         to === "stellar"
                           ? config.relayer
-                            ? "Circle confirms it, then Xebra finishes it on Stellar."
-                            : "Circle confirms it, then you finish it on Stellar."
+                            ? "It is checked, then Xebra finishes it on Stellar."
+                            : "It is checked, then you finish it on Stellar."
                           : `Circle moves it to ${nameOf(to)}.`,
                     }
                   : undefined

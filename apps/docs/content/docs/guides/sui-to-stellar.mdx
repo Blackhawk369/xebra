@@ -22,7 +22,8 @@ only while it is switched on.
 
 - The sender's Sui address: `0x` and 64 hex characters. It must hold enough USDC, and SUI for gas.
 - The recipient's Stellar account (`G...`), or an exchange deposit address (`M...`, a muxed
-  account: the `G...` account plus the exchange's deposit id, carried whole to Stellar). The account
+  account: the `G...` account plus the exchange's deposit id, carried whole to Stellar; see
+  [Send to an exchange on Stellar](/docs/guides/send-to-an-exchange-on-stellar)). The account
   must already exist and have a USDC trustline. If not, the API refuses with
   [`invalid_recipient`](/docs/errors/invalid_recipient) before anything is signed.
 - A Sui wallet that implements the Wallet Standard's `sui:signAndExecuteTransaction`.

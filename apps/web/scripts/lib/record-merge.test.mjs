@@ -180,3 +180,63 @@ describe("an EVM transfer into Stellar found twice", () => {
     expect(mergeRows([{ ...mint, sender: `0x${"1".repeat(40)}` }, fee], DOMAINS)).toHaveLength(2);
   });
 });
+
+describe("the fee rule (#297)", () => {
+  const ruled = (over) =>
+    row({
+      proof: "fee-payment",
+      sourceTx: "0xburn",
+      feeTx: "0xfee",
+      xebraFee: 0.26,
+      feeRule: "default",
+      ...over,
+    });
+
+  it("totals Xebra's fees per rule, leaving out rows whose tag names none", () => {
+    const totals = totalsOf([
+      ruled({ id: "a", xebraFee: 0.26 }),
+      ruled({ id: "b", xebraFee: 0.11 }),
+      ruled({ id: "c", xebraFee: 2.01, feeRule: "rebalance-capped" }),
+      ruled({ id: "d", xebraFee: 0.5, feeRule: undefined }),
+    ]);
+    expect(totals.byFeeRule).toEqual({
+      default: { transfers: 2, xebraFees: 0.37 },
+      "rebalance-capped": { transfers: 1, xebraFees: 2.01 },
+    });
+    expect(totals.xebraFees).toBe(2.88);
+  });
+
+  it("keeps the rule when the fee joins a relayed mint into Stellar", () => {
+    const payer = "dd".repeat(20);
+    const mint = row({
+      id: "stellar:m1",
+      source: "monad",
+      proof: "relayed",
+      sourceTx: "m1",
+      deliveryTx: "m1",
+      sender: `0x000000000000000000000000${payer}`,
+      domain: 27,
+      amount: 2499.74,
+      xebraFee: null,
+      at: "2026-12-04T08:50:34Z",
+    });
+    const fee = ruled({
+      id: "monad:0xfee:3",
+      source: "monad",
+      sender: `0x${payer}`,
+      domain: 27,
+      amount: 2499.74,
+      at: "2026-12-04T08:50:23Z",
+    });
+    const out = mergeRows([mint, fee], DOMAINS);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ proof: "relayed", feeRule: "default", xebraFee: 0.26 });
+  });
+
+  it("keeps the rule a weaker twin named", () => {
+    const stronger = row({ id: "x", proof: "fee-in-burn", sourceTx: "0xburn" });
+    const out = mergeRows([stronger, ruled({ id: "y" })], DOMAINS);
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ proof: "fee-in-burn", feeRule: "default" });
+  });
+});

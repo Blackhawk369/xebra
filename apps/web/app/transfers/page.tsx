@@ -1,8 +1,10 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { CHAIN_NAMES } from "../../components/bridge/chain-glyph";
 import { SiteFooter } from "../../components/site/site-footer";
 import { ContentHeader } from "../../components/site/site-nav";
 import { env } from "../../lib/env";
+import { formatInteger, formatUsdcDisplay, formatUtcDateTime } from "../../lib/format-locale";
 import { readRecordJson } from "../../lib/server/transfers-store";
 import { pageMetadata } from "../../lib/site";
 import {
@@ -11,11 +13,12 @@ import {
   recordResultFrom,
 } from "../../lib/transfers-record";
 import { finishHref } from "./finish-link";
+import { resolveHashLookup } from "./hash-lookup";
 import { receiptHref } from "./receipt";
 import { sourcesOff } from "./sources-off";
 
-// The record is rewritten through the day; read it again every ten minutes.
-export const revalidate = 600;
+// The record is rewritten through the day; read it again every half hour.
+export const revalidate = 1800;
 
 export const metadata = pageMetadata({
   title: "Transfers",
@@ -31,9 +34,7 @@ const chainName = (id: string | null) =>
   id === null ? null : ((CHAIN_NAMES as Record<string, string>)[id] ?? id);
 
 const usdc = (n: number | null) =>
-  n === null
-    ? null
-    : n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: n < 1 ? 4 : 2 });
+  n === null ? null : formatUsdcDisplay(n, { minDecimals: 2, maxDecimals: n < 1 ? 4 : 2 });
 
 function proofLabel(t: RecordedTransfer): string {
   if (t.proof === "contract") return "Xebra's contract";
@@ -44,22 +45,21 @@ function proofLabel(t: RecordedTransfer): string {
 }
 
 const count = (n: number, one: string, many: string) =>
-  `${n.toLocaleString("en-US")} ${n === 1 ? one : many}`;
+  `${formatInteger(n)} ${n === 1 ? one : many}`;
 
-const when = (iso: string) =>
-  new Date(iso).toLocaleString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: "UTC",
-  });
+const when = (iso: string) => formatUtcDateTime(iso);
 
 const short = (tx: string) => (tx.length > 14 ? `${tx.slice(0, 6)}...${tx.slice(-6)}` : tx);
 
-export default async function Page() {
+export default async function Page({
+  searchParams,
+}: {
+  searchParams: Promise<{ tx?: string }>;
+}) {
   const result = recordResultFrom(await readRecordJson());
+  const params = await searchParams;
+  const lookup = resolveHashLookup(result, params.tx);
+  if (lookup.kind === "found") redirect(lookup.href);
   const totals = result.ok ? result.record.totals : null;
   return (
     <>
@@ -76,6 +76,44 @@ export default async function Page() {
           this page.
         </p>
 
+        <form
+          method="get"
+          action="/transfers"
+          className="mt-8 flex flex-col gap-2 sm:flex-row sm:items-center"
+          aria-label="Find a transfer by transaction hash"
+        >
+          <label htmlFor="tx-lookup" className="sr-only">
+            Transaction hash
+          </label>
+          <input
+            id="tx-lookup"
+            name="tx"
+            type="text"
+            defaultValue={params.tx ?? ""}
+            placeholder="Paste a Stellar, EVM, Solana, Sui, or Aptos transaction hash"
+            autoComplete="off"
+            spellCheck={false}
+            className="w-full flex-1 border border-bone/20 bg-transparent px-3 py-2 text-sm text-bone placeholder:text-bone/40"
+          />
+          <button
+            type="submit"
+            className="border border-bone/30 px-4 py-2 text-sm font-medium text-bone hover:border-bone/60"
+          >
+            Find receipt
+          </button>
+        </form>
+        {(lookup.kind === "missing" || lookup.kind === "unreadable") && (
+          <output className="mt-3 block text-sm text-bone/70">
+            {lookup.kind === "missing"
+              ? "That transaction hash is not in the public record yet. "
+              : "The record could not be read right now. "}
+            <Link href={lookup.claimHref} className="underline">
+              Check or claim it at /claim
+            </Link>
+            .
+          </output>
+        )}
+
         {!result.ok ? (
           <div className="mt-12 border border-bone/15 p-5 text-sm leading-relaxed text-bone/70">
             The record could not be read just now. Try again in a few minutes.
@@ -83,13 +121,10 @@ export default async function Page() {
         ) : (
           <>
             <dl className="mt-12 grid grid-cols-2 gap-6 border-y border-bone/10 py-6 sm:grid-cols-4">
-              <Stat
-                label="Transfers"
-                value={result.record.totals.transfers.toLocaleString("en-US")}
-              />
+              <Stat label="Transfers" value={formatInteger(result.record.totals.transfers)} />
               <Stat label="USDC moved" value={usdc(result.record.totals.usdcSent) ?? "0"} />
-              <Stat label="Chains" value={result.record.totals.chains.toLocaleString("en-US")} />
-              <Stat label="Routes" value={result.record.totals.routes.toLocaleString("en-US")} />
+              <Stat label="Chains" value={formatInteger(result.record.totals.chains)} />
+              <Stat label="Routes" value={formatInteger(result.record.totals.routes)} />
             </dl>
 
             {result.record.transfers.length === 0 ? (

@@ -34,7 +34,11 @@ check whether it requires OAuth for remote servers.
 
 All four are read-only. Amounts are decimal strings of USDC with at most six places, such as
 `"25.50"`. A recipient is checked against the destination chain's rules before it goes into a
-link.
+link: a `G...` account or an `M...` exchange deposit address for Stellar, a full Sui address or a
+SuiNS name for Sui, a wallet for Solana, a `0x` address for an EVM chain. A SuiNS name is looked up
+by the bridge page, which shows the address it points to; whether a Stellar account exists and holds
+a USDC trustline is also checked there. Destinations include Stellar and Sui wherever `list_routes`
+offers them, for example Base to Stellar, Base to Sui, or Stellar to Sui.
 
 Prices come from the same code as the [API](/docs/api) and the xebra.exchange page, so what an
 assistant says matches what the page shows.

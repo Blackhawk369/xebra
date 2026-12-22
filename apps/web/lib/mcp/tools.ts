@@ -1,3 +1,4 @@
+import { SUI_ADDRESS } from "@xebra/sdk/build";
 import {
   EVM_CHAINS,
   type EvmChainId,
@@ -11,7 +12,9 @@ import {
 } from "@xebra/sdk/core";
 import type { Deps } from "../api/deps";
 import { ApiError } from "../api/errors";
-import { type QuoteOption, createService } from "../api/service";
+import { type DestId, type QuoteOption, createService } from "../api/service";
+import { STELLAR_RECIPIENT_FORMAT, readStellarRecipient } from "../stellar-recipient";
+import { readSuiName } from "../suins";
 import { type Tool, type ToolResult, toolError, toolOk } from "./protocol";
 
 export type { Deps, StellarRoutes } from "../api/deps";
@@ -26,7 +29,6 @@ export type { Deps, StellarRoutes } from "../api/deps";
  */
 
 type SourceId = "stellar" | EvmChainId;
-type DestId = "solana" | EvmChainId;
 
 const READ_ONLY = {
   readOnlyHint: true,
@@ -36,7 +38,14 @@ const READ_ONLY = {
 } as const;
 
 const SOURCE_NAME = (id: SourceId): string => (id === "stellar" ? "Stellar" : EVM_CHAINS[id].name);
-const DEST_NAME = (id: DestId): string => (id === "solana" ? "Solana" : EVM_CHAINS[id].name);
+const DEST_NAME = (id: DestId): string =>
+  id === "stellar"
+    ? "Stellar"
+    : id === "sui"
+      ? "Sui"
+      : id === "solana"
+        ? "Solana"
+        : EVM_CHAINS[id].name;
 
 function readChain(raw: unknown): string {
   return typeof raw === "string" ? raw.trim().toLowerCase() : "";
@@ -48,7 +57,7 @@ const asSource = (raw: unknown): SourceId | null => {
 };
 const asDest = (raw: unknown): DestId | null => {
   const v = readChain(raw);
-  return v === "solana" || isEvmChainId(v) ? v : null;
+  return v === "stellar" || v === "sui" || v === "solana" || isEvmChainId(v) ? v : null;
 };
 
 const ROUTE_ARGS = {
@@ -59,7 +68,8 @@ const ROUTE_ARGS = {
   },
   to: {
     type: "string",
-    description: "Destination chain id, for example 'solana', 'base' or 'arbitrum'.",
+    description:
+      "Destination chain id, for example 'stellar', 'sui', 'solana', 'base' or 'arbitrum'. Call list_routes for what each source reaches.",
   },
   amount: {
     type: "string",
@@ -183,7 +193,7 @@ export function buildTools(deps: Deps): Tool[] {
         recipient: {
           type: "string",
           description:
-            "Address that receives the USDC on the destination chain: a 0x address for EVM chains, a wallet address for Solana. Optional; the person can fill it in on the page.",
+            "Address that receives the USDC on the destination chain: a 0x address for EVM chains, a wallet address for Solana, a G... account or an M... exchange deposit address for Stellar, a Sui address (0x and 64 hex characters) or a SuiNS name for Sui. Optional; the person can fill it in on the page.",
         },
       },
       required: ["from", "to", "amount"],
@@ -209,6 +219,9 @@ export function buildTools(deps: Deps): Tool[] {
       }
 
       const amount = formatUsdc6(units).replace(/,/g, "");
+      // A SuiNS name is looked up by the page, which shows the address it points to; nothing here
+      // can resolve it, so say who does.
+      const suiName = route.to === "sui" && recipient && !SUI_ADDRESS.test(recipient);
       const url = buildDeepLink(deps.siteUrl, {
         from: route.from,
         to: route.to,
@@ -216,7 +229,7 @@ export function buildTools(deps: Deps): Tool[] {
         ...(recipient ? { recipient } : {}),
       });
       return toolOk(
-        `Open this link to review and sign the transfer in your own wallet: ${url}\nIt sends ${amount} USDC from ${SOURCE_NAME(route.from)} to ${DEST_NAME(route.to)}${recipient ? ` for ${recipient}` : ""}. Check the amount and recipient on the page before approving. A transfer cannot be reversed once signed.`,
+        `Open this link to review and sign the transfer in your own wallet: ${url}\nIt sends ${amount} USDC from ${SOURCE_NAME(route.from)} to ${DEST_NAME(route.to)}${recipient ? ` for ${recipient}` : ""}. Check the amount and recipient on the page before approving.${suiName ? " The page looks the SuiNS name up and shows the address it points to; check that address." : ""} A transfer cannot be reversed once signed.`,
         { url, from: route.from, to: route.to, amount, ...(recipient ? { recipient } : {}) },
       );
     },
@@ -233,11 +246,12 @@ export function buildTools(deps: Deps): Tool[] {
         tx: {
           type: "string",
           description:
-            "Transaction hash of the transfer on the source chain: 64 hex characters for Stellar, 0x plus 64 hex for an EVM chain.",
+            "Transaction hash of the transfer on the source chain: 64 hex characters for Stellar, 0x plus 64 hex for EVM/Aptos, or a case-sensitive base58 digest/signature for Sui or Solana.",
         },
         from: {
           type: "string",
-          description: "Source chain id the transaction was sent on. Defaults to 'stellar'.",
+          description:
+            "Source chain id the transaction was sent on (e.g. 'stellar', 'base', 'solana', 'sui', 'aptos'). Defaults to 'stellar'.",
         },
       },
       required: ["tx"],
@@ -245,28 +259,55 @@ export function buildTools(deps: Deps): Tool[] {
     },
     annotations: READ_ONLY,
     async run(args) {
-      const from = args.from === undefined ? "stellar" : asSource(args.from);
-      if (!from) return toolError("from must be a chain id from list_routes.");
-      const tx = typeof args.tx === "string" ? args.tx.trim().toLowerCase() : "";
-      const kind = from === "stellar" ? /^[0-9a-f]{64}$/ : /^0x[0-9a-f]{64}$/;
-      if (!kind.test(tx)) {
+      const rawFrom = args.from === undefined ? "stellar" : args.from;
+      const statusSource =
+        rawFrom === "solana" || rawFrom === "sui" || rawFrom === "aptos"
+          ? rawFrom
+          : asSource(rawFrom);
+      if (!statusSource) return toolError("from must be a chain id from list_routes.");
+      const rawTx = typeof args.tx === "string" ? args.tx.trim() : "";
+      const isBase58 = statusSource === "sui" || statusSource === "solana";
+      const tx = isBase58 ? rawTx : rawTx.toLowerCase();
+      const valid =
+        statusSource === "stellar"
+          ? /^[0-9a-f]{64}$/.test(tx)
+          : statusSource === "sui"
+            ? /^[1-9A-HJ-NP-Za-km-z]{32,64}$/.test(tx)
+            : statusSource === "solana"
+              ? /^[1-9A-HJ-NP-Za-km-z]{64,88}$/.test(tx)
+              : statusSource === "aptos"
+                ? /^0x[0-9a-f]{64}$/.test(tx)
+                : /^0x[0-9a-f]{64}$/.test(tx);
+      if (!valid) {
         return toolError(
-          from === "stellar"
+          statusSource === "stellar"
             ? "tx must be 64 hex characters, without 0x."
-            : "tx must be 0x followed by 64 hex characters.",
+            : statusSource === "sui"
+              ? "tx must be a base58 Sui transaction digest."
+              : statusSource === "solana"
+                ? "tx must be a base58 Solana transaction signature."
+                : "tx must be 0x followed by 64 hex characters.",
         );
       }
       let status: Awaited<ReturnType<typeof service.transferStatus>>;
       try {
-        status = await service.transferStatus({ chain: from, tx });
+        status = await service.transferStatus({ chain: statusSource, tx });
       } catch (err) {
         if (err instanceof ApiError) return toolError(err.detail);
         throw err;
       }
       const { circleState: state, deliveryTx: forwardTxHash, reason, claimUrl } = status;
+      const fromName =
+        statusSource === "solana"
+          ? "Solana"
+          : statusSource === "sui"
+            ? "Sui"
+            : statusSource === "aptos"
+              ? "Aptos"
+              : SOURCE_NAME(statusSource);
       return toolOk(
-        `Transfer ${tx} from ${SOURCE_NAME(from)}: ${state}${forwardTxHash ? `, delivered in ${forwardTxHash}` : ""}.${claimUrl ? ` Delivery did not complete on its own; the recipient can claim it at ${claimUrl}.` : ""}`,
-        { from, tx, state, forwardTxHash, reason },
+        `Transfer ${tx} from ${fromName}: ${state}${forwardTxHash ? `, delivered in ${forwardTxHash}` : ""}.${claimUrl ? ` Delivery did not complete on its own; the recipient can claim it at ${claimUrl}.` : ""}`,
+        { from: statusSource, tx, state, forwardTxHash, reason },
       );
     },
   };
@@ -274,9 +315,37 @@ export function buildTools(deps: Deps): Tool[] {
   return [listRoutes, quoteTransfer, createTransferLink, getTransferStatus];
 }
 
-function checkRecipient(to: DestId, address: string): { ok: boolean; error?: string | undefined } {
+type Checked = { ok: boolean; error?: string | undefined };
+
+/**
+ * The recipient, checked the way the bridge page checks it before it lets a person sign:
+ * Stellar takes a G... account or an M... deposit address, Sui a full address that is not all zeros
+ * or a SuiNS name, Solana a wallet, an EVM chain its own address form. Whether a Stellar account
+ * exists and holds a USDC trustline is read on the page, not here.
+ */
+function checkRecipient(to: DestId, address: string): Checked {
   if (to === "solana") return checkSolanaAddress(address);
+  if (to === "stellar") {
+    return readStellarRecipient(address)
+      ? { ok: true }
+      : { ok: false, error: STELLAR_RECIPIENT_FORMAT };
+  }
+  if (to === "sui") return checkSuiRecipient(address);
   return checkAddressOn(EVM_CHAINS[to], address);
+}
+
+function checkSuiRecipient(address: string): Checked {
+  if (SUI_ADDRESS.test(address)) {
+    return /^0x0+$/.test(address)
+      ? { ok: false, error: "the all-zero address is not a wallet." }
+      : { ok: true };
+  }
+  if (readSuiName(address)) return { ok: true };
+  return {
+    ok: false,
+    error:
+      "use a Sui address (0x followed by 64 hex characters) or a SuiNS name such as alice.sui.",
+  };
 }
 
 type Status = { circle: string; circleReasons?: string[] };
@@ -323,22 +392,23 @@ function evmAnswer(
       lines.push(`${option.speed}: ${option.error.detail}`);
       continue;
     }
+    // Into Stellar or Sui Circle delivers nothing and charges nothing: Xebra's relayer completes
+    // it, so there is no Circle fee plan, only the quote's own totals.
     const plan = option.priced.evm;
-    if (!plan) throw new Error("an EVM quote without its fee plan");
-    out.push({
-      speed: option.speed,
-      fee: formatUsdc6(plan.fee),
-      received: formatUsdc6(plan.received),
-    });
+    const relayed = to === "stellar" || to === "sui";
+    if (!plan && !relayed) throw new Error("an EVM quote without its fee plan");
+    const fee = plan ? plan.fee : option.priced.quote.fees.total;
+    const received = plan ? plan.received : option.priced.quote.recipientGets;
+    out.push({ speed: option.speed, fee: formatUsdc6(fee), received: formatUsdc6(received) });
     lines.push(
-      `${option.speed}: fee ${formatUsdc6(plan.fee)} USDC, recipient receives about ${formatUsdc6(plan.received)} USDC`,
+      `${option.speed}: fee ${formatUsdc6(fee)} USDC, recipient receives about ${formatUsdc6(received)} USDC`,
     );
   }
   if (lines.length === 0) {
     return toolError("Circle's delivery fee could not be read just now. Try again shortly.");
   }
   return toolOk(
-    `Sending ${formatUsdc6(units)} USDC from ${EVM_CHAINS[from].name} to ${DEST_NAME(to)}:\n${lines.join("\n")}\nCircle status: ${status.circle}. Fees can move before signing; the page shows the final figure.`,
+    `Sending ${formatUsdc6(units)} USDC from ${EVM_CHAINS[from].name} to ${DEST_NAME(to)}:\n${lines.join("\n")}\nCircle status: ${status.circle}.${to === "stellar" || to === "sui" ? ` Circle does not deliver into ${DEST_NAME(to)}: Xebra's relayer finishes the transfer, and the recipient can claim it at xebra.exchange/claim if it does not arrive.` : ""} Fees can move before signing; the page shows the final figure.`,
     { from, to, sent: formatUsdc6(units), options: out, ...status },
   );
 }

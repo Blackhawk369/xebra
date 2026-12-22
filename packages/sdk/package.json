@@ -45,9 +45,10 @@
     "dev": "tsup --watch",
     "test": "vitest run",
     "test:watch": "vitest",
-    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p examples/tsconfig.json",
     "clean": "rm -rf dist .turbo",
-    "openapi": "tsup && node scripts/write-openapi.mjs"
+    "openapi": "tsup && node scripts/write-openapi.mjs",
+    "oft:verify": "tsup && node scripts/verify-oft.mjs"
   },
   "dependencies": {
     "@mysten/sui": "2.22.1",
@@ -62,6 +63,7 @@
     "@types/node": "^22.10.0",
     "@xebra/cctp-evm": "workspace:*",
     "@xebra/network-config": "workspace:*",
+    "fast-check": "^5.0.1",
     "tsup": "8.5.1",
     "typescript": "^5.7.0",
     "vitest": "^2.1.0"

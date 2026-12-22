@@ -22,6 +22,8 @@ export interface RecordedTransfer {
   proof: Proof;
   /** Whether the transaction carries Xebra's tag (memo on Solana, ERC-8021 code on EVM). */
   tagged?: boolean;
+  /** The fee-table rule that priced Xebra's fee, when the tag names it. */
+  feeRule?: string;
   sourceTx: string;
   sourceTxUrl: string;
   /** The mint on the destination chain, when the record has it. */
@@ -35,6 +37,25 @@ export interface RecordedTransfer {
   circleFee: number | null;
   /** The wallet that sent it, when the chain says it (a G…/C… account on Stellar, 0x… elsewhere). */
   sender?: string;
+  /** What the arrival contract did with it, from its event, for a transfer it completed. */
+  arrival?: Arrival;
+}
+
+/**
+ * `deposited` into the vault; `delivered` as USDC because no deposit was asked for; `fallback` to
+ * USDC when one was. `shares` is the vault's own count in its smallest unit, when deposited.
+ */
+export interface Arrival {
+  outcome: "deposited" | "delivered" | "fallback";
+  shares: string | null;
+}
+
+const ARRIVAL_OUTCOMES: readonly Arrival["outcome"][] = ["deposited", "delivered", "fallback"];
+
+function arrivalOf(v: unknown): Arrival | null {
+  const a = v as { outcome?: unknown; shares?: unknown } | null;
+  const outcome = ARRIVAL_OUTCOMES.find((o) => o === a?.outcome);
+  return outcome ? { outcome, shares: str(a?.shares) } : null;
 }
 
 export interface Totals {
@@ -93,6 +114,7 @@ export function parseRecord(raw: unknown): TransfersRecord | null {
       to: str(t.to),
       proof,
       ...(typeof t.tagged === "boolean" ? { tagged: t.tagged } : {}),
+      ...(str(t.feeRule) ? { feeRule: str(t.feeRule) as string } : {}),
       sourceTx,
       sourceTxUrl,
       // A mint link is shown only when it is a real https link.
@@ -102,6 +124,7 @@ export function parseRecord(raw: unknown): TransfersRecord | null {
       xebraFee: num(t.xebraFee),
       circleFee: num(t.circleFee),
       ...(str(t.sender) ? { sender: str(t.sender) as string } : {}),
+      ...(arrivalOf(t.arrival) ? { arrival: arrivalOf(t.arrival) as Arrival } : {}),
     });
   }
   transfers.sort((a, b) => b.at.localeCompare(a.at));

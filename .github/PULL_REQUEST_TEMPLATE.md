@@ -1,3 +1,5 @@
+<!-- Open your PR against `dev`. Contributor PRs merge into `dev` before release to `main`. -->
+
 ## What and why
 
 <!-- What changed, and why — not just a restatement of the diff. -->
@@ -15,6 +17,12 @@
 - [ ] `pnpm test` (vitest + `cargo test` + `forge test`)
 - [ ] `pnpm check:env`
 - [ ] Added or updated a test for the specific behavior this PR changes
+
+## Translations (if applicable)
+
+<!-- Skip if this PR does not add or change translated copy. See docs/i18n/glossary.md. -->
+
+- [ ] Translation reviewed by a native speaker (name or handle)
 
 ## Related issue
 

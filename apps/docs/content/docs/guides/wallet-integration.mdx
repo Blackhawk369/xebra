@@ -220,68 +220,40 @@ even if the result did not reach your app.
 
 ## Solana (source chain)
 
-Solana is a source chain alongside Sui and Aptos. `tx.transaction` is a legacy transaction serialized
-without signatures, in base64, with the payer as fee payer.
+Solana is a source chain alongside Sui and Aptos. `tx.transaction` is a legacy transaction in base64,
+with the sender as fee payer and a recent blockhash already set. A burn arrives **partly signed**: Xebra
+has signed for the new account that records the message, and only the sender's signature is missing.
+
+**Do not change the blockhash, or anything else in the transaction.** Any change voids that first
+signature, and signing fails with `Signature verification failed`. Sign it as it is, straight away: the
+blockhash lasts about a minute.
 
 ```ts
 import { Connection, Transaction } from "@solana/web3.js";
 
 const connection = new Connection("https://your-solana-rpc.example", "confirmed");
 const tx = Transaction.from(Buffer.from(step.tx.transaction, "base64"));
-const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
-tx.recentBlockhash = blockhash;
 const signed = await wallet.signTransaction(tx); // Phantom, Solflare, or any wallet adapter
 
 const signature = await connection.sendRawTransaction(signed.serialize());
-await connection.confirmTransaction(
-  { signature, blockhash, lastValidBlockHeight },
+const { lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
+const confirmation = await connection.confirmTransaction(
+  { signature, blockhash: tx.recentBlockhash as string, lastValidBlockHeight },
   "confirmed",
 );
+if (confirmation.value.err) {
+  throw new Error(`Solana transaction failed: ${JSON.stringify(confirmation.value.err)}`);
+}
 ```
 
 ### Failures
 
-The confirmation result can report an on-chain error in `value.err`, even though confirmation itself
-resolved. It can also expire because the blockhash is too old; rebuild the transaction from a fresh
-API response rather than resending the old one.
-
-```ts
-const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
-tx.recentBlockhash = blockhash;
-const signed = await wallet.signTransaction(tx);
-
-let signature: string | undefined;
-let confirmation;
-try {
-  signature = await connection.sendRawTransaction(signed.serialize());
-  confirmation = await connection.confirmTransaction(
-    { signature, blockhash, lastValidBlockHeight },
-    "confirmed",
-  );
-} catch (err) {
-  const message = err instanceof Error ? err.message : String(err);
-  if (/blockhash|expired|invalidblockhash/i.test(message)) {
-    throw new Error(
-      `Blockhash expired or not found; rebuild the transaction with a fresh blockhash${signature ? `. Submitted signature: ${signature}` : ""}`,
-    );
-  }
-  if (signature) {
-    throw new Error(
-      `Network error after submission; look up signature ${signature} before retrying. Original error: ${message}`,
-    );
-  }
-  throw err;
-}
-
-if (confirmation.value.err) {
-  throw new Error(
-    `Solana transaction failed: ${JSON.stringify(confirmation.value.err)} (${signature})`,
-  );
-}
-```
-
-On a network error after signing or submitting, look up `signature` before retrying. An expired
-blockhash is not a reason to retry the same signed bytes.
+- **The blockhash expired before the transaction landed.** Nothing was burned. Call `createTransfer`
+  again for a fresh transaction; do not patch the old one.
+- **The network failed after sending.** Look up `signature` before doing anything else. The transaction
+  may have landed, and building and signing a second burn would burn twice.
+- **The confirmation has `value.err`.** The transaction failed and moved no USDC. The network fee is
+  spent.
 
 See [Claim a stuck transfer](/docs/guides/claim-a-stuck-transfer) for why to rebuild the claim after an
 `open_account` step.

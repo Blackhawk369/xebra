@@ -121,6 +121,22 @@ describe("EVM chains to Stellar", () => {
     expect((await s.transferStatus({ chain: "base", tx: TX })).state).toBe("delivered");
   });
 
+  it("never offers /claim or the relayer for a burn to the arrival contract", async () => {
+    const stellarInboundStatus = vi.fn(async () => ({
+      state: "complete",
+      delivered: false,
+      arrival: true,
+    }));
+    const stellarInboundRelay = vi.fn(async () => ({ status: "delivered" }));
+    const s = svc({}, { stellarInboundStatus, stellarInboundRelay });
+    const status = await s.transferStatus({ chain: "base", tx: TX });
+    expect(status).toMatchObject({ state: "pending", claimUrl: null });
+    expect(status.reason).toMatch(/arrival contract/);
+    expect(stellarInboundRelay).not.toHaveBeenCalled();
+    stellarInboundStatus.mockResolvedValue({ state: "complete", delivered: true, arrival: true });
+    expect((await s.transferStatus({ chain: "base", tx: TX })).state).toBe("delivered");
+  });
+
   it("claims through the Stellar forwarder, paid by the payer's Stellar account", async () => {
     const stellarInboundClaim = vi.fn(async () => ({ ok: true as const, xdr: "AAAA" }));
     const s = svc({

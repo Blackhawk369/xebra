@@ -1,22 +1,29 @@
+import { ERROR_MESSAGES } from "./error-messages";
 import { formatError } from "./format-error";
 import { type ClassifiedError, classifyWalletError } from "./wallet-error";
 
 /**
  * What a person sees when something they started does not finish.
  *
+ * Tone and wording rules (shared with UI copy and translations in `docs/i18n/glossary.md`).
  * Every failure on the site is written the same way, following NN/g's error-message guidelines and
  * the GOV.UK design system:
  *
  * 1. `title`: what happened, in a few plain words. Never "Error" or "Something went wrong" alone.
  * 2. `body`: one or two sentences on why, in the person's terms. No codes, no JSON, no stack.
- * 3. `steps`: what to do now, as instructions ("Open Freighter and unlock it."), in order.
+ * 3. `steps`: what to do now, as direct imperative instructions ("Open Freighter and unlock it."),
+ *    in order.
  * 4. `funds`: where their money is. This is the question everyone has after a failed transfer,
  *    so it is always answered, and never more confidently than we know.
  * 5. `detail`: the raw text, kept out of sight behind "Technical details" with a copy button, so
  *    support can read it without anyone opening a browser console.
  *
- * Words we do not use: "invalid", "illegal", "oops", "sorry", "please", "console", "error code".
- * A cancel in the wallet is the person's choice, not a failure, so it is shown calmly (`info`).
+ * Tone rules:
+ * - Use the canonical terms from `docs/i18n/glossary.md` (`USDC`, `send`, `receiver`, `wallet`,
+ *   `network`, `fee`, `claim`); never drift to "digital dollar".
+ * - Words we do not use: "invalid", "illegal", "oops", "sorry", "please", "console", "error code"
+ *   (or their equivalents in any target language — see `docs/i18n/glossary.md`).
+ * - A cancel in the wallet is the person's choice, not a failure, so it is shown calmly (`info`).
  */
 export interface UserError {
   tone: "info" | "alarm";
@@ -47,9 +54,9 @@ export interface ErrorContext {
 
 /** Where to ask for help. Shown with the copyable details on failures we cannot explain. */
 export const SUPPORT_URL = "https://x.com/xebra_exchange";
-export const SUPPORT_LABEL = "message us on X";
+export const SUPPORT_LABEL = ERROR_MESSAGES.supportLabel;
 
-const ASK_FOR_HELP = "If it keeps happening, copy the technical details below and message us.";
+const ASK_FOR_HELP = ERROR_MESSAGES.askForHelp;
 
 /** The wallet could not be reached at all: missing, locked, or not allowed on this site. */
 const NOT_CONNECTED = [

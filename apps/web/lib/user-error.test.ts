@@ -1,12 +1,27 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { CHAIN_NAMES } from "../components/bridge/chain-glyph";
+import { COINS } from "./coins";
 import { describeError, fromClassified, isReadable, messageError } from "./user-error";
+import { VERIFIED_STELLAR_WALLETS } from "./wallets/stellar";
 
 const STELLAR = { wallet: "Freighter", chain: "Stellar", feeToken: "XLM" };
+
+/** Banned words from `user-error.ts`'s tone rules. */
+const BANNED_WORDS = [
+  "invalid",
+  "illegal",
+  "oops",
+  "sorry",
+  "please",
+  "console",
+  "error code",
+] as const;
 
 /** Nothing a person reads should send them to developer tools or use words we avoid. */
 function expectPlain(e: { title: string; body: string; steps: string[] }) {
   const text = [e.title, e.body, ...e.steps].join(" ");
-  expect(text).not.toMatch(/console|\[xebra\]|invalid|oops|sorry|please/i);
+  expect(text).not.toMatch(/console|\[xebra\]|invalid|illegal|oops|sorry|please|error code/i);
 }
 
 describe("describeError", () => {
@@ -130,5 +145,64 @@ describe("isReadable", () => {
     [`0x${"ab".repeat(32)} reverted`, false],
   ])("%s → %s", (text, ok) => {
     expect(isReadable(text)).toBe(ok);
+  });
+});
+
+describe("tone rules, glossary, and PR template", () => {
+  const userErrorSource = readFileSync(new URL("./user-error.ts", import.meta.url), "utf8");
+  const glossary = readFileSync(new URL("../../../docs/i18n/glossary.md", import.meta.url), "utf8");
+  const prTemplate = readFileSync(
+    new URL("../../../.github/PULL_REQUEST_TEMPLATE.md", import.meta.url),
+    "utf8",
+  );
+
+  it("keeps every built-in error kind free of banned words", () => {
+    const kinds = [
+      "declined",
+      "popup",
+      "pending",
+      "wrong_network",
+      "funds",
+      "onchain",
+      "network",
+      "timeout",
+      "unknown",
+    ] as const;
+
+    for (const kind of kinds) {
+      const err = fromClassified(
+        { kind, message: "raw", maybeSent: kind === "network" || kind === "timeout", raw: "raw" },
+        STELLAR,
+      );
+      expectPlain(err);
+    }
+  });
+
+  it("keeps the banned words list aligned between user-error.ts and docs/i18n/glossary.md", () => {
+    expect(userErrorSource).toContain("docs/i18n/glossary.md");
+    for (const word of BANNED_WORDS) {
+      expect(userErrorSource).toContain(`"${word}"`);
+      expect(glossary).toContain(`\`${word}\``);
+    }
+  });
+
+  it("covers the core terms and do-not-translate entries in docs/i18n/glossary.md", () => {
+    for (const term of ["Send", "Receiver", "Wallet", "Network", "Fee", "Claim"]) {
+      expect(glossary).toContain(`**${term}**`);
+    }
+    expect(glossary).toContain("`Xebra`");
+    for (const coin of COINS) {
+      expect(glossary).toContain(`\`${coin.symbol}\``);
+    }
+    for (const chainName of Object.values(CHAIN_NAMES)) {
+      expect(glossary).toContain(`\`${chainName}\``);
+    }
+    for (const wallet of VERIFIED_STELLAR_WALLETS) {
+      expect(glossary).toContain(`\`${wallet.name}\``);
+    }
+  });
+
+  it("requires native-speaker review in the PR template", () => {
+    expect(prTemplate).toContain("- [ ] Translation reviewed by a native speaker (name or handle)");
   });
 });

@@ -89,3 +89,7 @@ film/
 reports/
 research_notes/
 docs/moat-strategy.md
+contracts/stellar-arrival/target/
+contracts/stellar-arrival/test_snapshots/
+contracts/stellar-arrival/adapter/test_snapshots/
+contracts/stellar-arrival/mock-vault/test_snapshots/

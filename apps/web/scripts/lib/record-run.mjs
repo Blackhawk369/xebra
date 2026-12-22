@@ -136,7 +136,7 @@ export async function runRecord({
   // The first run reads each relayer account's whole history from Horizon.
   await source(
     "stellar-relayed",
-    (c) => stellarRelayedTransfers(c ? JSON.parse(c) : {}),
+    (c) => stellarRelayedTransfers(c ? JSON.parse(c) : {}, { warn }),
     10 * 60_000,
   );
   for (const fee of FEE.solana) {

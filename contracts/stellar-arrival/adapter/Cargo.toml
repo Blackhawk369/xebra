@@ -1,0 +1,16 @@
+[package]
+name = "xebra-arrival-adapter"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = "27.0.6"
+
+[dev-dependencies]
+soroban-sdk = { version = "27.0.6", features = ["testutils"] }
+xebra-arrival-mock-vault = { path = "../mock-vault" }

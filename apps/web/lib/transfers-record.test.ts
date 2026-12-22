@@ -26,6 +26,7 @@ describe("the transfers record", () => {
           to: null,
           proof: "fee-payment",
           tagged: true,
+          feeRule: "default",
           amount: null,
           at: "2026-11-22T18:00:00Z",
           xebraFee: 0.0125,
@@ -41,6 +42,8 @@ describe("the transfers record", () => {
       routes: 1,
     });
     expect(r?.transfers[0]?.tagged).toBe(true);
+    expect(r?.transfers[0]?.feeRule).toBe("default");
+    expect(r?.transfers[1]).not.toHaveProperty("feeRule");
     expect(r?.coverage).toEqual({});
   });
 

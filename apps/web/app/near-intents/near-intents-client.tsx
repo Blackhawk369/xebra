@@ -23,6 +23,7 @@ import { useWallets } from "../../components/wallet/wallet-provider";
 import { env } from "../../lib/env";
 import { ensureChain, readChainId, sendTransaction, waitForReceipt } from "../../lib/evm-rpc";
 import { reportError } from "../../lib/format-error";
+import { depositUnnoticed, quoteExpired } from "../../lib/near-intents/deposit";
 import { type UserError, describeError } from "../../lib/user-error";
 import { veilStepProblem } from "../../lib/wallets/veil";
 
@@ -98,6 +99,11 @@ interface Status {
 }
 
 const STORAGE_KEY = "xebra.near-intents.tracked";
+const SUPPORT_URL = "https://t.me/near_intents";
+
+/** The quote ran out while the wallet was open: nothing may be burned into its address now. */
+class QuoteExpired extends Error {}
+
 const HUB_NAME: Record<string, string> = { base: "Base", arbitrum: "Arbitrum", solana: "Solana" };
 const HUBS = ["base", "arbitrum"] as const;
 
@@ -319,7 +325,7 @@ export function NearIntentsClient() {
         post<{
           hub: string;
           depositAddress: string;
-          intents: { amountOutFormatted: string };
+          intents: { amountOutFormatted: string; deadline?: string };
           build: { steps: { id: string; tx: UnsignedTx }[] };
         }>("/api/near-intents/prepare", {
           from,
@@ -348,8 +354,8 @@ export function NearIntentsClient() {
       };
 
       const txHash = isStellar
-        ? await signOnStellar(prepared.build.steps, live)
-        : await signOnEvm(prepared.build.steps, live, onBurn);
+        ? await signOnStellar(prepared.build.steps, live, prepared.intents.deadline)
+        : await signOnEvm(prepared.build.steps, live, prepared.intents.deadline, onBurn);
       if (!txHash || !live()) return;
       console.info("[xebra] near-intents: submitted", txHash);
       const t: Tracked = {
@@ -363,7 +369,16 @@ export function NearIntentsClient() {
       remember(t);
       setTracked(t);
     } catch (e) {
-      if (live()) {
+      if (live() && e instanceof QuoteExpired) {
+        setSendError({
+          tone: "info",
+          title: "The quote expired before you signed",
+          body: "NEAR Intents had stopped waiting at that deposit address, so nothing was sent to it.",
+          steps: ["Send again for a new quote."],
+          funds: "unmoved",
+          detail: "",
+        });
+      } else if (live()) {
         reportError("The transfer", e);
         setSendError(
           describeError(e, {
@@ -377,7 +392,11 @@ export function NearIntentsClient() {
     }
 
     /** One Stellar transaction: signed in the wallet, submitted by our server. */
-    async function signOnStellar(steps: { tx: UnsignedTx }[], live: () => boolean) {
+    async function signOnStellar(
+      steps: { tx: UnsignedTx }[],
+      live: () => boolean,
+      deadline: string | undefined,
+    ) {
       const tx = steps[0]?.tx;
       if (steps.length !== 1 || tx?.kind !== "stellar" || !tx.xdr || !kit || !sender) {
         throw new Error("Expected a single Stellar transaction to sign.");
@@ -389,6 +408,7 @@ export function NearIntentsClient() {
         address: sender,
       });
       if (!live()) return null;
+      if (quoteExpired(deadline)) throw new QuoteExpired();
       console.info("[xebra] near-intents: signed, submitting to Stellar");
       setStep("submitting");
       // Submitted by our server, which retries a failed connection; the browser's own link to
@@ -408,6 +428,7 @@ export function NearIntentsClient() {
     async function signOnEvm(
       steps: { id: string; tx: UnsignedTx }[],
       live: () => boolean,
+      deadline: string | undefined,
       onBurn?: (hash: string) => void,
     ) {
       const provider = connections.evm?.provider;
@@ -429,6 +450,7 @@ export function NearIntentsClient() {
       let burn: string | null = null;
       for (const s of steps) {
         if (!live()) return null;
+        if (quoteExpired(deadline)) throw new QuoteExpired();
         setStep(s.id === "approve" ? "signing" : "burning");
         const hash = await sendTransaction(provider, {
           from: sender,
@@ -776,9 +798,13 @@ function isTerminal(s: Status | null): boolean {
 function Tracker({ tracked, onReset }: { tracked: Tracked; onReset: () => void }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
+  const [unnoticed, setUnnoticed] = useState(false);
 
   useEffect(() => {
     let stop = false;
+    // Counted from when this page first saw the mint, so a reload starts the wait again.
+    let mintSeenAt: number | null = null;
+    setUnnoticed(false);
     let timerId: ReturnType<typeof setTimeout> | null = null;
     let consecutiveFailures = 0;
 
@@ -800,6 +826,8 @@ function Tracker({ tracked, onReset }: { tracked: Tracked; onReset: () => void }
           consecutiveFailures = 0;
           setStatusError(null);
           setStatus(data);
+          if (data.xebra?.deliveryTx) mintSeenAt ??= Date.now();
+          setUnnoticed(depositUnnoticed(data.intents?.status, mintSeenAt));
           terminal = isTerminal(data);
         }
       } catch {
@@ -887,6 +915,17 @@ function Tracker({ tracked, onReset }: { tracked: Tracked; onReset: () => void }
           />
         </ol>
         {statusError && <Notice tone="alarm" title={statusError} />}
+        {unnoticed && (
+          <Notice tone="info" title="NEAR Intents has not picked up your deposit yet" live="polite">
+            Your USDC is safe at the deposit address on {hub}. If NEAR Intents cannot fill the swap,
+            it refunds the USDC to {refundTo}. If this does not change, send the deposit address
+            below to{" "}
+            <a className="underline" href={SUPPORT_URL} target="_blank" rel="noreferrer">
+              NEAR Intents support on Telegram
+            </a>
+            .
+          </Notice>
+        )}
         <p className="text-xs text-bone/35">
           Deposit address <span className="font-mono text-bone/55">{tracked.depositAddress}</span>
         </p>
