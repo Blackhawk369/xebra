@@ -1,8 +1,10 @@
 /**
  * Unsigned LayerZero OFT sends, from Stellar to an EVM chain and from an EVM chain to Stellar.
  *
- * The wallet calls the issuer's own contract: no Xebra contract holds the money and no Xebra fee is
- * in these steps. The LayerZero fee is paid in the source chain's gas coin, on top.
+ * The wallet calls the issuer's own contract: no Xebra contract holds the money. Xebra's fee, when
+ * the caller asks for one, is a separate transfer of the same coin that follows the send; it is
+ * taken out of the amount the wallet entered, so the wallet is asked for no more than that. The
+ * LayerZero fee is paid in the source chain's gas coin, on top.
  */
 import {
   Address,
@@ -35,14 +37,20 @@ export type OftTx =
   | { kind: "evm"; to: Hex; data: Hex; value: string };
 
 export interface OftSend {
-  /** In order: an approval when the contract needs one, then the send. */
-  steps: { id: "approve" | "send"; tx: OftTx }[];
-  /** What leaves the wallet, in the source chain's units. */
+  /** In order: an approval when the contract needs one, the send, then Xebra's fee if asked for. */
+  steps: { id: "approve" | "send" | "fee"; tx: OftTx }[];
+  /** What leaves the wallet in all, fee included, in the source chain's units. */
   amount: bigint;
   /** The least that can arrive, in the destination chain's units; the send reverts below it. */
   minReceived: bigint;
   /** LayerZero's fee in the source chain's gas coin: stroops or wei. */
   nativeFee: bigint;
+}
+
+/** Xebra's fee on a send: who is paid, and how much, in the source token's own units. */
+export interface OftFee {
+  to: string;
+  amount: bigint;
 }
 
 /** Where to read Stellar from. */
@@ -162,14 +170,20 @@ export async function buildStellarOftSend(p: {
   /** The sending G address. */
   from: string;
   recipient: string;
-  /** Stellar units (7 decimals). */
+  /** Stellar units (7 decimals), fee included. */
   amount: bigint;
   stellar: StellarSide;
+  /** Xebra's fee, taken out of `amount`; a G address that holds this coin's trustline. */
+  fee?: OftFee;
 }): Promise<OftSend> {
   const { source, destination } = oftRoute(p.coin, "stellar", p.to);
-  const amount = convertOftUnits(p.amount, source.decimals, source.decimals);
-  if (amount <= 0n || amount !== p.amount) {
+  const total = convertOftUnits(p.amount, source.decimals, source.decimals);
+  if (total <= 0n || total !== p.amount) {
     throw new OftError("bad_amount", "Enter an amount with at most 6 decimal places.");
+  }
+  const amount = total - (p.fee?.amount ?? 0n);
+  if (amount <= 0n || amount !== convertOftUnits(amount, source.decimals, source.decimals)) {
+    throw new OftError("bad_amount", "That amount does not cover the fee.");
   }
   const to = evmRecipient(p.recipient);
   const server = new rpc.Server(p.stellar.rpcUrl);
@@ -188,7 +202,7 @@ export async function buildStellarOftSend(p: {
     throw new OftError("paused", `${p.coin} sends are paused by the issuer.`);
   }
   const { sim: held } = await call(source.token, "balance", [user]);
-  if (rpc.Api.isSimulationError(held) || returned(held) < amount) {
+  if (rpc.Api.isSimulationError(held) || returned(held) < total) {
     throw new OftError("insufficient_balance", `Your wallet holds less ${p.coin} than that.`);
   }
   const eid = LZ_EIDS[p.to];
@@ -221,18 +235,62 @@ export async function buildStellarOftSend(p: {
   if (rpc.Api.isSimulationError(sim)) {
     throw new OftError("quote_failed", contractError(sim.error));
   }
-  return {
-    steps: [
-      {
-        id: "send",
-        tx: {
-          kind: "stellar",
-          xdr: rpc.assembleTransaction(tx, sim).build().toXDR(),
-          networkPassphrase: p.stellar.networkPassphrase,
-        },
+  const steps: OftSend["steps"] = [
+    {
+      id: "send",
+      tx: {
+        kind: "stellar",
+        xdr: rpc.assembleTransaction(tx, sim).build().toXDR(),
+        networkPassphrase: p.stellar.networkPassphrase,
       },
-    ],
-    amount,
+    },
+  ];
+  if (p.fee) {
+    if (!StrKey.isValidEd25519PublicKey(p.fee.to)) {
+      throw new OftError("bad_recipient", "Xebra's fee address is not a Stellar account.");
+    }
+    // Xebra's own account has to hold the coin's trustline, or the fee transfer would fail on chain.
+    const { sim: feeHeld } = await call(source.token, "balance", [new Address(p.fee.to).toScVal()]);
+    if (rpc.Api.isSimulationError(feeHeld)) {
+      throw new OftError(
+        "quote_failed",
+        `Xebra's fee account cannot hold ${p.coin}: it has no trustline for it.`,
+      );
+    }
+    // A second transaction from the same account, one sequence number on from the send, so both can
+    // be signed now and submitted in order.
+    const account = await server.getAccount(p.from);
+    account.incrementSequenceNumber();
+    const transfer = new TransactionBuilder(account, {
+      fee: INCLUSION_FEE,
+      networkPassphrase: p.stellar.networkPassphrase,
+    })
+      .addOperation(
+        new Contract(source.token).call(
+          "transfer",
+          user,
+          new Address(p.fee.to).toScVal(),
+          nativeToScVal(p.fee.amount, { type: "i128" }),
+        ),
+      )
+      .setTimeout(300)
+      .build();
+    const moved = await server.simulateTransaction(transfer);
+    if (rpc.Api.isSimulationError(moved)) {
+      throw new OftError("quote_failed", contractError(moved.error));
+    }
+    steps.push({
+      id: "fee",
+      tx: {
+        kind: "stellar",
+        xdr: rpc.assembleTransaction(transfer, moved).build().toXDR(),
+        networkPassphrase: p.stellar.networkPassphrase,
+      },
+    });
+  }
+  return {
+    steps,
+    amount: total,
     // Both ends count in their own decimals; the message carries 6.
     minReceived: convertOftUnits(min, source.decimals, destination.decimals),
     nativeFee: fee.native_fee,
@@ -254,6 +312,7 @@ const ERC20_ABI = parseAbi([
   "function balanceOf(address) view returns (uint256)",
   "function allowance(address, address) view returns (uint256)",
   "function approve(address, uint256)",
+  "function transfer(address, uint256)",
 ]);
 
 export async function buildEvmOftSend(p: {
@@ -263,17 +322,26 @@ export async function buildEvmOftSend(p: {
   sender: Hex;
   /** A Stellar G or C address. */
   recipient: string;
-  /** The source token's units. */
+  /** The source token's units, fee included. */
   amount: bigint;
   /** A client for the source chain. */
   client: PublicClient;
   stellar: StellarSide;
+  /** Xebra's fee, taken out of `amount`; a 0x address. */
+  fee?: OftFee;
 }): Promise<OftSend> {
   if (p.from === "stellar") throw new OftError("no_route", "Use buildStellarOftSend.");
   const { source, destination } = oftRoute(p.coin, p.from, "stellar");
   const dust = 10n ** BigInt(source.decimals - 6);
   if (p.amount <= 0n || p.amount % dust !== 0n) {
     throw new OftError("bad_amount", "Enter an amount with at most 6 decimal places.");
+  }
+  const sent = p.amount - (p.fee?.amount ?? 0n);
+  if (sent <= 0n || sent % dust !== 0n) {
+    throw new OftError("bad_amount", "That amount does not cover the fee.");
+  }
+  if (p.fee && !isAddress(p.fee.to)) {
+    throw new OftError("bad_recipient", "Xebra's fee address is not an EVM address.");
   }
   const to = await stellarOftRecipient(p.coin, p.recipient, p.stellar);
   const oft = source.oft as Hex;
@@ -288,7 +356,7 @@ export async function buildEvmOftSend(p: {
   const param = {
     dstEid: LZ_EIDS.stellar,
     to: `0x${Buffer.from(to).toString("hex")}` as Hex,
-    amountLD: p.amount,
+    amountLD: sent,
     minAmountLD: 0n,
     extraOptions: "0x",
     composeMsg: "0x",
@@ -303,7 +371,7 @@ export async function buildEvmOftSend(p: {
   const [limit, , receipt] = await priced(
     p.client.readContract({ address: oft, abi: OFT_ABI, functionName: "quoteOFT", args: [param] }),
   );
-  if (p.amount < limit.minAmountLD || p.amount > limit.maxAmountLD) {
+  if (sent < limit.minAmountLD || sent > limit.maxAmountLD) {
     throw new OftError("send_limit", `The ${p.coin} contract does not take that amount now.`);
   }
   const final = { ...param, minAmountLD: receipt.amountReceivedLD };
@@ -325,7 +393,7 @@ export async function buildEvmOftSend(p: {
       functionName: "allowance",
       args: [p.sender, oft],
     });
-    if (allowed < p.amount) {
+    if (allowed < sent) {
       const approve = (value: bigint) => ({
         id: "approve" as const,
         tx: {
@@ -337,7 +405,7 @@ export async function buildEvmOftSend(p: {
       });
       // Ethereum's USDT refuses to change a non-zero allowance, so it is cleared first.
       if (allowed > 0n) steps.push(approve(0n));
-      steps.push(approve(p.amount));
+      steps.push(approve(sent));
     }
   }
   steps.push({
@@ -353,10 +421,81 @@ export async function buildEvmOftSend(p: {
       value: fee.nativeFee.toString(),
     },
   });
+  if (p.fee) {
+    steps.push({
+      id: "fee",
+      tx: {
+        kind: "evm",
+        to: token,
+        data: encodeFunctionData({
+          abi: ERC20_ABI,
+          functionName: "transfer",
+          args: [getAddress(p.fee.to), p.fee.amount],
+        }),
+        value: "0",
+      },
+    });
+  }
   return {
     steps,
     amount: p.amount,
     minReceived: convertOftUnits(receipt.amountReceivedLD, source.decimals, destination.decimals),
     nativeFee: fee.nativeFee,
   };
+}
+
+/**
+ * LayerZero's delivery fee for sending `amount` (source units) from `from` to `to`, in the source
+ * chain's gas coin (stroops or wei), without a recipient: the fee does not depend on who is paid.
+ * A quote shows it before anyone has entered an address.
+ */
+export async function quoteOftNativeFee(p: {
+  coin: OftCoin;
+  from: OftChain;
+  to: OftChain;
+  amount: bigint;
+  stellar: StellarSide;
+  /** From Stellar: an existing account to simulate from. */
+  account?: string;
+  /** From an EVM chain: a client for it. */
+  client?: PublicClient;
+}): Promise<bigint> {
+  const { source } = oftRoute(p.coin, p.from, p.to);
+  const dummy = new Uint8Array(32).fill(1);
+  if (p.from === "stellar") {
+    if (!p.account)
+      throw new OftError("quote_failed", "A Stellar account is needed to price this.");
+    const server = new rpc.Server(p.stellar.rpcUrl);
+    const { sim } = await simulate(server, p.stellar, p.account, source.oft, "quote_send", [
+      new Address(p.account).toScVal(),
+      sendParam(dummy, LZ_EIDS[p.to], p.amount, 0n),
+      xdr.ScVal.scvBool(false),
+    ]);
+    if (rpc.Api.isSimulationError(sim))
+      throw new OftError("quote_failed", contractError(sim.error));
+    return returned(sim).native_fee;
+  }
+  if (!p.client) throw new OftError("quote_failed", "A chain client is needed to price this.");
+  try {
+    const fee = await p.client.readContract({
+      address: source.oft as Hex,
+      abi: OFT_ABI,
+      functionName: "quoteSend",
+      args: [
+        {
+          dstEid: LZ_EIDS[p.to],
+          to: `0x${Buffer.from(dummy).toString("hex")}` as Hex,
+          amountLD: p.amount,
+          minAmountLD: 0n,
+          extraOptions: "0x",
+          composeMsg: "0x",
+          oftCmd: "0x",
+        },
+        false,
+      ],
+    });
+    return fee.nativeFee;
+  } catch (cause) {
+    throw new OftError("quote_failed", "The coin's contract would not price this send.", { cause });
+  }
 }

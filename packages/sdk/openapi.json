@@ -178,6 +178,15 @@
             "schema": {
               "$ref": "#/components/schemas/Product"
             }
+          },
+          {
+            "in": "query",
+            "name": "coin",
+            "schema": {
+              "description": "Default USDC. A coin other than USDC is priced in that coin, 1:1 with dollars.",
+              "$ref": "#/components/schemas/Coin"
+            },
+            "description": "Default USDC. A coin other than USDC is priced in that coin, 1:1 with dollars."
           }
         ],
         "responses": {
@@ -639,6 +648,17 @@
         ],
         "description": "What the transfer is for. `rebalance` is a market maker moving its own USDC between chains: with an API key Xebra has set up for market-maker rebalances it is priced at 0.01% capped at 2 USDC a move, plus 0.01. Otherwise it is priced as a transfer."
       },
+      "Coin": {
+        "type": "string",
+        "enum": [
+          "USDC",
+          "USDT0",
+          "PYUSD",
+          "USDe"
+        ],
+        "description": "The coin to send. USDC is the default and moves over Circle's CCTP; the others are issuer-run coins that move over LayerZero, between Stellar and an EVM chain.",
+        "example": "USDC"
+      },
       "TransferRequest": {
         "type": "object",
         "properties": {
@@ -672,6 +692,10 @@
           },
           "product": {
             "$ref": "#/components/schemas/Product"
+          },
+          "coin": {
+            "description": "Default USDC. USDT0, PYUSD and USDe go between Stellar and an EVM chain over LayerZero: the steps are an approval where the coin needs one, the send, then Xebra's fee in the same coin.",
+            "$ref": "#/components/schemas/Coin"
           },
           "signatureChainId": {
             "description": "From Hyperliquid only: the chain id the signing wallet is on (wallets refuse typed data for another chain). Default 42161, Arbitrum.",
@@ -762,6 +786,14 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/Speed"
+            }
+          },
+          "coins": {
+            "description": "The coins this route carries. Absent on an older server, where the route carries USDC only.",
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Coin"
             }
           }
         },
@@ -885,6 +917,9 @@
           "speed": {
             "$ref": "#/components/schemas/Speed"
           },
+          "coin": {
+            "$ref": "#/components/schemas/Coin"
+          },
           "amount": {
             "$ref": "#/components/schemas/AmountOut"
           },
@@ -968,6 +1003,24 @@
             "description": "From Hyperliquid only: Hyperliquid's one-time fee on an account's first withdrawal. Absent on other routes.",
             "$ref": "#/components/schemas/AmountOut"
           },
+          "network": {
+            "description": "LayerZero sends only: the delivery fee LayerZero charges, paid in the source chain's gas coin (XLM or ETH, for example) on top of `total`, not taken from the amount.",
+            "type": "object",
+            "properties": {
+              "amount": {
+                "type": "string",
+                "pattern": "^\\d+(\\.\\d+)?$"
+              },
+              "token": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "amount",
+              "token"
+            ],
+            "additionalProperties": false
+          },
           "total": {
             "$ref": "#/components/schemas/AmountOut"
           }
@@ -1026,6 +1079,7 @@
             "enum": [
               "approve",
               "burn",
+              "send",
               "fee",
               "open_account",
               "claim"
@@ -1108,7 +1162,7 @@
               },
               "value": {
                 "type": "string",
-                "const": "0"
+                "pattern": "^\\d+$"
               }
             },
             "required": [

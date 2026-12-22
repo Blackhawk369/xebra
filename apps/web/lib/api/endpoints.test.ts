@@ -71,6 +71,7 @@ describe("answers that parse with their schemas", () => {
       from: "stellar",
       to: "base",
       speeds: ["standard"],
+      coins: ["USDC"],
     });
   });
 

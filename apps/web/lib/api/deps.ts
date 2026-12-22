@@ -13,6 +13,7 @@ import type { AptosBuildAnswer } from "../aptos/build";
 import type { AptosDestination } from "../aptos/config";
 import type { WrapperSettings } from "../evm-wrapper";
 import type { SuiNameResult } from "../suins";
+import type { CoinDeps } from "./coin-service";
 
 /**
  * Everything the service layer reads from the outside world. The real wiring is
@@ -127,6 +128,10 @@ export interface Deps {
    * wiring in `lib/hyperliquid/live.ts`.
    */
   hyperliquid?: HyperliquidDeps;
+  /**
+   * USDT0, PYUSD and USDe over LayerZero (`lib/api/coin-service.ts`). Absent: no coin routes.
+   */
+  coins?: CoinDeps;
 }
 
 /** What a withdrawal from Hyperliquid reads. Nothing here signs or sends. */

@@ -3,7 +3,8 @@ import type { ChainId } from "../core/chains/ids.js";
 /** A transaction for the user's wallet to sign. Never signed, never sent, by Xebra. */
 export type UnsignedTx =
   | { kind: "stellar"; xdr: string; networkPassphrase: string }
-  | { kind: "evm"; chainId: number; to: `0x${string}`; data: `0x${string}`; value: "0" }
+  /** `value` is wei: "0", except on a LayerZero send, which carries LayerZero's delivery fee. */
+  | { kind: "evm"; chainId: number; to: `0x${string}`; data: `0x${string}`; value: string }
   | { kind: "sui"; json: string }
   /**
    * An Aptos Move script: Circle's precompiled burn and its arguments after the signer, in order
@@ -73,7 +74,7 @@ export interface TransferStep {
    * What this signature does. `fee`: Xebra's flat fee, a USDC transfer to Xebra's fee address on
    * the source chain.
    */
-  id: "approve" | "burn" | "fee" | "open_account" | "claim";
+  id: "approve" | "burn" | "send" | "fee" | "open_account" | "claim";
   /** The chain the transaction is for. */
   chain: ChainId;
   /** One sentence a person can read before signing. */

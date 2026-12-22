@@ -72,6 +72,7 @@ import {
 } from "../stellar-recipient";
 import { SUI_CCTP_DOMAIN } from "../sui-stellar/config";
 import { readSuiName, suiNameProblem } from "../suins";
+import { createCoinService } from "./coin-service";
 import type { Deps, StellarRoutes } from "./deps";
 import { ApiError } from "./errors";
 
@@ -102,10 +103,17 @@ export interface Fees {
   delivery: bigint;
   /** From Hyperliquid only: its one-time fee on an account's first withdrawal (0 after). */
   activation?: bigint;
+  /**
+   * LayerZero sends only: LayerZero's delivery fee, in the source chain's gas coin (`units` of a
+   * coin with `decimals`). Paid on top of `total`, never taken from the amount.
+   */
+  network?: { units: bigint; decimals: number; token: string };
   total: bigint;
 }
 
 export interface Quote {
+  /** Absent means USDC. */
+  coin?: "USDC" | "USDT0" | "PYUSD" | "USDe";
   from: SourceId;
   to: DestId;
   speed: Speed;
@@ -2637,7 +2645,18 @@ export function createService(deps: Deps, now: () => number = Date.now) {
     );
   }
 
+  const coins = deps.coins ? createCoinService(deps.coins, now, feeTable) : null;
+  const noCoins = () =>
+    new ApiError("route_unavailable", "Xebra does not send coins other than USDC right now.");
+
   return {
+    coinRoutes: async () => coins?.routes() ?? [],
+    coinQuote: async (q: Parameters<NonNullable<typeof coins>["quote"]>[0]) =>
+      coins ? { quote: await coins.quote(q) } : Promise.reject(noCoins()),
+    buildCoinTransfer: async (r: Parameters<NonNullable<typeof coins>["build"]>[0]) =>
+      coins ? coins.build(r) : Promise.reject(noCoins()),
+    coinStatus: async (r: Parameters<NonNullable<typeof coins>["status"]>[0]) =>
+      coins ? coins.status(r) : Promise.reject(noCoins()),
     routes,
     checkRoute,
     quoteOptions,

@@ -1,5 +1,6 @@
 import { Connection, type Transaction } from "@solana/web3.js";
 import { rpc } from "@stellar/stellar-sdk";
+import { StrKey } from "@stellar/stellar-sdk";
 import type { CircleHealth } from "@xebra/cctp-client";
 import {
   AlreadyMintedError,
@@ -11,6 +12,7 @@ import {
 } from "@xebra/sdk/build";
 import { EVM_CHAINS, type FeeParams, stellarDestinations, wrapperFor } from "@xebra/sdk/core";
 import { after } from "next/server";
+import { http, createPublicClient } from "viem";
 import { GET as aptosStatus } from "../../app/api/aptos/status/route";
 import { GET as attestation } from "../../app/api/attestation/route";
 import { GET as circleHealth } from "../../app/api/circle-health/route";
@@ -47,6 +49,7 @@ import { createRelayKick } from "../sui-stellar/relay-kick";
 import { planClaim, recipientStatus } from "../sui-stellar/stellar-side";
 import { lookupSuiName } from "../suins-lookup";
 import type { Eip1193Provider } from "../wallets/types";
+import type { CoinDeps } from "./coin-service";
 import type { Deps, StellarRoutes } from "./deps";
 import { ApiError } from "./errors";
 
@@ -156,6 +159,19 @@ const suiMintRelay = inboundRelay(
   async () => (await import("../../app/api/stellar-sui/complete/route")).POST,
 );
 
+const LAYERZERO_COINS: CoinDeps = {
+  // Either family is off, never free, while its address is unset (or is not a valid one).
+  feeAddresses: {
+    stellar: StrKey.isValidEd25519PublicKey(process.env.XEBRA_FEE_ADDRESS_STELLAR ?? "")
+      ? (process.env.XEBRA_FEE_ADDRESS_STELLAR as string)
+      : null,
+    evm: env.feeAddresses.evm,
+  },
+  stellar: { rpcUrl: env.sorobanRpcUrl, networkPassphrase: env.stellarNetworkPassphrase },
+  evmClient: (chain) =>
+    createPublicClient({ transport: http(EVM_CHAINS[chain].rpcUrl, { timeout: 15_000 }) }),
+};
+
 export const liveDeps: Deps = {
   siteUrl: SITE_URL,
   suiStellar: {
@@ -196,6 +212,8 @@ export const liveDeps: Deps = {
   // Hyperliquid (HyperCore) as a source: off unless NEXT_PUBLIC_HYPERLIQUID_SOURCE=true.
   ...(HYPERLIQUID ? { hyperliquid: HYPERLIQUID } : {}),
   feeTable: liveFeeTable,
+  // Off until `XEBRA_LAYERZERO_COINS=1`: a fee address alone does not launch the coin routes.
+  ...(process.env.XEBRA_LAYERZERO_COINS === "1" ? { coins: LAYERZERO_COINS } : {}),
   stellarRoutes,
   evmWrapperAddress: (chain) => wrapperFor(chain, env.arcUseWrapper),
   async evmWrapperSettings(chain) {
