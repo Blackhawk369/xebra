@@ -1,3 +1,4 @@
+import type { OftErrorCode } from "@xebra/sdk/core";
 import { ERROR_MESSAGES } from "./error-messages";
 import { formatError } from "./format-error";
 import { type ClassifiedError, classifyWalletError } from "./wallet-error";
@@ -319,4 +320,85 @@ export function messageError(
       : "unmoved",
     detail: "",
   };
+}
+
+/**
+ * A LayerZero send that stops before it leaves the wallet, from the SDK's `OftError` codes. Every
+ * one is raised before anything is signed, so each says nothing left the wallet.
+ */
+export function oftUserError(
+  code: OftErrorCode,
+  ctx: { coin?: string; from?: string; to?: string; feeToken?: string } = {},
+): UserError {
+  const coin = ctx.coin ?? "this coin";
+  const to = ctx.to ?? "that network";
+  const feeToken = ctx.feeToken ?? "the network's coin";
+  const stopped = (title: string, body: string, steps: string[], detail = ""): UserError => ({
+    tone: "alarm",
+    title,
+    body,
+    steps,
+    funds: "unmoved",
+    detail,
+  });
+
+  switch (code) {
+    case "paused":
+      return stopped(
+        `${coin} sends are paused`,
+        `The company behind ${coin} has paused sending it between networks. Nothing left your wallet.`,
+        ["Try again later, or send USDC instead."],
+      );
+    case "send_limit":
+      return stopped(
+        "That amount is outside what can be sent now",
+        `${coin} has a limit on how much it takes in one send, and this amount is outside it. Nothing left your wallet.`,
+        ["Enter a different amount and try again."],
+      );
+    case "insufficient_fee":
+      return stopped(
+        `Not enough ${feeToken} for the delivery fee`,
+        `This send has a delivery fee, paid in ${feeToken}, on top of the amount. Nothing left your wallet.`,
+        [`Add some ${feeToken} to your wallet.`, "Send again."],
+      );
+    case "recipient_cannot_receive":
+      return stopped(
+        `The receiver can't hold ${coin} yet`,
+        `The address you entered is not set up to receive ${coin}, so it would not arrive. Nothing left your wallet.`,
+        [
+          `Ask the receiver to add ${coin} to their wallet, or to create the account.`,
+          "Send again.",
+        ],
+      );
+    case "bad_recipient":
+      return stopped(
+        "That address won't work here",
+        `The address is not one ${to} can pay. Nothing left your wallet.`,
+        ["Check the address, or ask the receiver to copy it again."],
+      );
+    case "no_route":
+      return stopped(
+        `${coin} can't go to ${to}`,
+        `Sending ${coin} to ${to} is not offered. Nothing left your wallet.`,
+        ["Pick another network, or another coin."],
+      );
+    case "insufficient_balance":
+      return stopped(
+        `Your wallet holds less ${coin} than that`,
+        `You asked to send more ${coin} than the wallet has. Nothing left your wallet.`,
+        ["Enter a smaller amount, or add more."],
+      );
+    case "bad_amount":
+      return stopped(
+        "Check the amount",
+        "The amount has to be above zero, with at most 6 decimal places. Nothing left your wallet.",
+        ["Change the amount and try again."],
+      );
+    case "quote_failed":
+      return stopped(
+        `${coin} could not be priced`,
+        `The contract that sends ${coin} would not give a price right now. Nothing left your wallet.`,
+        ["Wait a moment and send again."],
+      );
+  }
 }

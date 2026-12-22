@@ -1,8 +1,15 @@
 import { readFileSync } from "node:fs";
+import type { OftErrorCode } from "@xebra/sdk/core";
 import { describe, expect, it } from "vitest";
 import { CHAIN_NAMES } from "../components/bridge/chain-glyph";
 import { COINS } from "./coins";
-import { describeError, fromClassified, isReadable, messageError } from "./user-error";
+import {
+  describeError,
+  fromClassified,
+  isReadable,
+  messageError,
+  oftUserError,
+} from "./user-error";
 import { VERIFIED_STELLAR_WALLETS } from "./wallets/stellar";
 
 const STELLAR = { wallet: "Freighter", chain: "Stellar", feeToken: "XLM" };
@@ -204,5 +211,41 @@ describe("tone rules, glossary, and PR template", () => {
 
   it("requires native-speaker review in the PR template", () => {
     expect(prTemplate).toContain("- [ ] Translation reviewed by a native speaker (name or handle)");
+  });
+});
+
+describe("oftUserError", () => {
+  // Every code the SDK raises, so a new one fails here until it has words.
+  const codes: Record<OftErrorCode, true> = {
+    no_route: true,
+    bad_amount: true,
+    bad_recipient: true,
+    recipient_cannot_receive: true,
+    paused: true,
+    send_limit: true,
+    insufficient_balance: true,
+    insufficient_fee: true,
+    quote_failed: true,
+  };
+
+  it.each(Object.keys(codes) as OftErrorCode[])(
+    "says nothing moved, in plain words, for %s",
+    (code) => {
+      const e = oftUserError(code, { coin: "USDT0", to: "Ethereum", feeToken: "XLM" });
+      expect(e.funds).toBe("unmoved");
+      expect(e.body).toContain("Nothing left your wallet");
+      expect(e.steps.length).toBeGreaterThan(0);
+      expectPlain(e);
+      for (const word of BANNED_WORDS) {
+        expect([e.title, e.body, ...e.steps].join(" ").toLowerCase()).not.toContain(word);
+      }
+    },
+  );
+
+  it("names the coin and the fee coin it was given", () => {
+    expect(oftUserError("insufficient_fee", { feeToken: "ETH" }).title).toBe(
+      "Not enough ETH for the delivery fee",
+    );
+    expect(oftUserError("paused", { coin: "PYUSD" }).title).toBe("PYUSD sends are paused");
   });
 });

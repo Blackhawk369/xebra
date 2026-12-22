@@ -21,6 +21,7 @@ export * from "./status.js";
  * - `paused`: the issuer has paused the coin's contract.
  * - `send_limit`: more, or less, than the contract takes right now.
  * - `insufficient_balance`: the wallet holds less than the amount.
+ * - `insufficient_fee`: the wallet cannot pay LayerZero's fee, in the source chain's gas coin.
  * - `quote_failed`: the contract refused to price the send.
  */
 export type OftErrorCode =
@@ -31,6 +32,7 @@ export type OftErrorCode =
   | "paused"
   | "send_limit"
   | "insufficient_balance"
+  | "insufficient_fee"
   | "quote_failed";
 
 /** Thrown before any transaction is handed out: nothing has left the wallet. */

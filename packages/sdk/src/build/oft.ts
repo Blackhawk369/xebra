@@ -211,6 +211,12 @@ export async function buildStellarOftSend(p: {
         }),
     ),
   );
+  // The fee is paid in XLM inside `send`; a wallet short of it would only see the call refused.
+  const xlm = Asset.native().contractId(p.stellar.networkPassphrase);
+  const { sim: gas } = await call(xlm, "balance", [user]);
+  if (!rpc.Api.isSimulationError(gas) && returned(gas) < fee.native_fee) {
+    throw new OftError("insufficient_fee", "Your wallet holds less XLM than the delivery fee.");
+  }
   const { tx, sim } = await call(source.oft, "send", [user, param, feeArg, user]);
   if (rpc.Api.isSimulationError(sim)) {
     throw new OftError("quote_failed", contractError(sim.error));
@@ -309,6 +315,9 @@ export async function buildEvmOftSend(p: {
       args: [final, false],
     }),
   );
+  if ((await p.client.getBalance({ address: p.sender })) < fee.nativeFee) {
+    throw new OftError("insufficient_fee", "Your wallet holds less than the delivery fee.");
+  }
   const steps: OftSend["steps"] = [];
   if (source.approvalRequired) {
     const allowed = await p.client.readContract({
