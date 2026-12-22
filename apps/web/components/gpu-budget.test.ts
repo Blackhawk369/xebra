@@ -20,13 +20,11 @@ function sources(dir: string): string[] {
 }
 
 describe("GPU budget for phones", () => {
-  it("keeps the ambient background free of CSS filters", () => {
-    expect(read("components/site/ambient-background.tsx")).not.toMatch(/\bblur-/);
-  });
-
-  it("reveals elements with opacity and movement only, never a filter", () => {
-    const code = read("components/ui/reveal.tsx").replace(/\/\*[\s\S]*?\*\//g, "");
-    expect(code).not.toMatch(/blur|filter/);
+  it("never hides server-rendered content behind a data-reveal gate", () => {
+    const gated = [...sources("components"), ...sources("app")].filter((file) =>
+      /data-reveal/.test(read(file)),
+    );
+    expect(gated).toEqual([]);
   });
 
   it("uses no backdrop blur wider than 24px on any surface", () => {

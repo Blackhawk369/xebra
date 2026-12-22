@@ -73,7 +73,16 @@ function source(chain: string): SourceId {
  */
 export type EndpointService = Pick<
   Service,
-  "routes" | "solanaOpensAccount" | "quote" | "buildTransfer" | "transferStatus" | "buildClaim"
+  | "routes"
+  | "solanaOpensAccount"
+  | "quote"
+  | "buildTransfer"
+  | "transferStatus"
+  | "buildClaim"
+  | "coinRoutes"
+  | "coinQuote"
+  | "buildCoinTransfer"
+  | "coinStatus"
 >;
 
 export function endpoints(service: EndpointService, guard: Guard) {
@@ -84,10 +93,15 @@ export function endpoints(service: EndpointService, guard: Guard) {
         from: "none",
         run: async () => {
           const r = await service.routes();
-          return routesToWire(r.routes, r.stellarContractRead);
+          return routesToWire(r.routes, r.stellarContractRead, await service.coinRoutes());
         },
         output: RoutesSchema,
-        cache: "public, s-maxage=30, stale-while-revalidate=30",
+        // Five minutes, so a client that polls is answered without running the function. A list
+        // made without the contract read is short, so it is kept only briefly.
+        cache: (r) =>
+          r.complete
+            ? "public, s-maxage=300, stale-while-revalidate=300"
+            : "public, s-maxage=30, stale-while-revalidate=30",
       }),
 
     quote: (req: Request) =>
@@ -96,6 +110,21 @@ export function endpoints(service: EndpointService, guard: Guard) {
         from: "query",
         input: QuoteRequestSchema,
         run: async (q, gate) => {
+          // A coin other than USDC goes over LayerZero, between Stellar and an EVM chain.
+          if (q.coin && q.coin !== "USDC") {
+            return quoteToWire(
+              (
+                await service.coinQuote({
+                  coin: q.coin,
+                  from: q.from,
+                  to: q.to,
+                  amount: units(q.amount),
+                  pricing: pricingOf(q.product, gate),
+                  ...(q.sender ? { sender: q.sender } : {}),
+                })
+              ).quote,
+            );
+          }
           const r = route(q.from, q.to);
           // Only Solana's price depends on the recipient (opening its USDC account costs more).
           // (From Hyperliquid, Circle charges Solana one flat fee, so the recipient changes nothing.)
@@ -123,33 +152,57 @@ export function endpoints(service: EndpointService, guard: Guard) {
         from: "body",
         input: TransferRequestSchema,
         run: async (r, gate) =>
-          buildToWire(
-            await service.buildTransfer({
-              ...route(r.from, r.to),
-              amount: units(r.amount),
-              sender: r.sender,
-              recipient: r.recipient,
-              ...(r.speed ? { speed: r.speed } : {}),
-              ...(r.maxTotalFee !== undefined
-                ? { maxTotalFee: parseUsdcAmount(r.maxTotalFee) ?? 0n }
-                : {}),
-              pricing: pricingOf(r.product, gate),
-              ...(r.signatureChainId !== undefined ? { signatureChainId: r.signatureChainId } : {}),
-            }),
-          ),
+          r.coin && r.coin !== "USDC"
+            ? buildToWire(
+                await service.buildCoinTransfer({
+                  coin: r.coin,
+                  from: r.from,
+                  to: r.to,
+                  amount: units(r.amount),
+                  sender: r.sender,
+                  recipient: r.recipient,
+                  ...(r.maxTotalFee !== undefined
+                    ? { maxTotalFee: parseUsdcAmount(r.maxTotalFee) ?? 0n }
+                    : {}),
+                  pricing: pricingOf(r.product, gate),
+                }),
+              )
+            : buildToWire(
+                await service.buildTransfer({
+                  ...route(r.from, r.to),
+                  amount: units(r.amount),
+                  sender: r.sender,
+                  recipient: r.recipient,
+                  ...(r.speed ? { speed: r.speed } : {}),
+                  ...(r.maxTotalFee !== undefined
+                    ? { maxTotalFee: parseUsdcAmount(r.maxTotalFee) ?? 0n }
+                    : {}),
+                  pricing: pricingOf(r.product, gate),
+                  ...(r.signatureChainId !== undefined
+                    ? { signatureChainId: r.signatureChainId }
+                    : {}),
+                }),
+              ),
         output: TransferBuildSchema,
       }),
 
-    getTransfer: (req: Request, params: { chain: string; tx: string }) =>
-      handle(req, {
+    getTransfer: (req: Request, params: { chain: string; tx: string }) => {
+      const coin = new URL(req.url).searchParams.get("coin");
+      return handle(req, {
         guard,
         from: "params",
         params,
         input: TransferPathSchema,
         run: async (p) =>
-          statusToWire(await service.transferStatus({ chain: source(p.chain), tx: p.tx })),
+          statusToWire(
+            // `?coin=` names a LayerZero send; without it the hash is a Circle burn.
+            coin && coin !== "USDC"
+              ? await service.coinStatus({ chain: p.chain, tx: p.tx, coin })
+              : await service.transferStatus({ chain: source(p.chain), tx: p.tx }),
+          ),
         output: TransferStatusSchema,
-      }),
+      });
+    },
 
     createClaim: (req: Request) =>
       handle(req, {

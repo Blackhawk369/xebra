@@ -31,6 +31,10 @@ export const v1 = endpoints(
     buildTransfer: async (r) => (await service()).buildTransfer(r),
     transferStatus: async (r) => (await service()).transferStatus(r),
     buildClaim: async (r) => (await service()).buildClaim(r),
+    coinRoutes: async () => (await service()).coinRoutes(),
+    coinQuote: async (q) => (await service()).coinQuote(q),
+    buildCoinTransfer: async (r) => (await service()).buildCoinTransfer(r),
+    coinStatus: async (r) => (await service()).coinStatus(r),
   },
   apiGuard(),
 );

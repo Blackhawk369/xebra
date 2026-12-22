@@ -69,6 +69,10 @@ jobs:
 
       - run: pnpm exec turbo run test --filter='!./contracts/*'
 
+      # The hook bytes a burn must carry into the arrival contract. The same vector is asserted by
+      # the contract's own tests in the soroban job.
+      - run: node --test scripts/arrival/hook.test.mjs scripts/arrival/explain.test.mjs
+
       # The docs site: the build compiles every SDK sample (Twoslash) and generates the API
       # reference from packages/sdk/openapi.json; the link check fails on any broken page or anchor.
       - run: pnpm --filter docs build
@@ -92,6 +96,73 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+  web-build:
+    name: build apps/web
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      # Workspace packages must be built before Next.js compiles apps/web.
+      - run: pnpm build --filter='./packages/*'
+
+      # .env.production.example holds public mainnet constants only (no secrets).
+      - name: Build apps/web
+        run: |
+          cp .env.production.example .env.production
+          pnpm --filter @xebra/web build
+
+  web-smoke:
+    name: web smoke and a11y
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm build --filter='./packages/*'
+
+      # Supply the public mainnet wrapper v2 address from deployments/mainnet.json so the home
+      # page renders the live send screen rather than the unconfigured-deployment alarm notice.
+      - name: Build apps/web for smoke checks
+        run: |
+          cp .env.production.example .env.production
+          printf '\nNEXT_PUBLIC_STELLAR_CCTP_WRAPPER_CONTRACT_ID=CCPVTWII2TW6VVSVA4JQ2KFHICGBG4QVAHPIGUPSIW3E4VNPUI4Y2WQR\n' >> .env.production
+          pnpm --filter @xebra/web build
+      - name: Install Playwright Chromium
+        run: pnpm --filter @xebra/web exec playwright install --with-deps chromium
+      - name: Web home smoke and axe checks
+        run: pnpm --filter @xebra/web test:e2e
+      - name: Upload Web Playwright report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-playwright-report
+          path: |
+            apps/web/playwright-report/
+            apps/web/test-results/
+          retention-days: 14
+          if-no-files-found: ignore
+
   soroban:
     name: soroban contracts
     runs-on: ubuntu-latest
@@ -100,7 +171,7 @@ jobs:
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: wasm32-unknown-unknown
+          targets: wasm32-unknown-unknown, wasm32v1-none
 
       - uses: Swatinem/rust-cache@v2
         with:
@@ -108,6 +179,7 @@ jobs:
             contracts/stellar-cctp-wrapper -> target
             contracts/stellar-cctp-wrapper-v2 -> target
             contracts/stellar-batch-router -> target
+            contracts/stellar-arrival -> target
 
       # v1 is the retired wrapper; v2 below inherits its suite. These tests cover the fee
       # arithmetic, the parameter ceilings a compromised admin cannot exceed, and the no-hang
@@ -120,6 +192,11 @@ jobs:
       # against the wrapper WASM fetched from mainnet (contracts/stellar-batch-router/wasm/).
       - run: cargo test --manifest-path contracts/stellar-batch-router/Cargo.toml
       - run: cargo test --manifest-path contracts/stellar-soroban/Cargo.toml
+      # Arrival contract (inbound CCTP, arrive-and-act), its DeFindex adapter and the testnet mock
+      # vault: the failure table, hostile adapters and the never-reverts-after-mint property. The
+      # WASM build is here too, since a `no_std` mistake passes the native tests.
+      - run: cargo test --manifest-path contracts/stellar-arrival/Cargo.toml --workspace
+      - run: cargo build --manifest-path contracts/stellar-arrival/Cargo.toml --workspace --release --target wasm32v1-none
 
   evm:
     name: arc contracts

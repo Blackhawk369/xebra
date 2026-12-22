@@ -72,6 +72,7 @@ import {
 } from "../stellar-recipient";
 import { SUI_CCTP_DOMAIN } from "../sui-stellar/config";
 import { readSuiName, suiNameProblem } from "../suins";
+import { createCoinService } from "./coin-service";
 import type { Deps, StellarRoutes } from "./deps";
 import { ApiError } from "./errors";
 
@@ -102,10 +103,17 @@ export interface Fees {
   delivery: bigint;
   /** From Hyperliquid only: its one-time fee on an account's first withdrawal (0 after). */
   activation?: bigint;
+  /**
+   * LayerZero sends only: LayerZero's delivery fee, in the source chain's gas coin (`units` of a
+   * coin with `decimals`). Paid on top of `total`, never taken from the amount.
+   */
+  network?: { units: bigint; decimals: number; token: string };
   total: bigint;
 }
 
 export interface Quote {
+  /** Absent means USDC. */
+  coin?: "USDC" | "USDT0" | "PYUSD" | "USDe";
   from: SourceId;
   to: DestId;
   speed: Speed;
@@ -1321,14 +1329,19 @@ export function createService(deps: Deps, now: () => number = Date.now) {
     }
     const circleState = String(answer.state ?? "unknown");
     if (circleState !== "complete" || typeof answer.refusal === "string") return null;
+    // Only `arrive` completes a burn for the arrival contract: /claim and the relayer cannot.
+    const arrival = answer.arrival === true;
     const status: TransferStatus = {
-      state: answer.delivered === true ? "delivered" : "needs_claim",
+      state: answer.delivered === true ? "delivered" : arrival ? "pending" : "needs_claim",
       chain,
       tx,
       deliveryTx: null,
-      reason: null,
+      reason:
+        arrival && answer.delivered !== true
+          ? "This transfer goes through Xebra's arrival contract and has not been completed there yet."
+          : null,
       claimUrl:
-        answer.delivered === true
+        answer.delivered === true || arrival
           ? null
           : `${deps.siteUrl}/claim?tx=${tx}&src=${EVM_CHAINS[chain].cctpDomainId}`,
       circleState,
@@ -1671,7 +1684,7 @@ export function createService(deps: Deps, now: () => number = Date.now) {
           to: r.to as "stellar" | EvmChainId,
           recipient,
           maxFee: priced.evm?.maxFee ?? 0n,
-          ...(flat ? { fee: { owner: flat.address, amount: flat.fee } } : {}),
+          ...(flat ? { fee: { owner: flat.address, amount: flat.fee, rule: flat.rule } } : {}),
         }),
       );
       // A Solana transaction names a recent block and stops being valid about a minute later.
@@ -1933,7 +1946,12 @@ export function createService(deps: Deps, now: () => number = Date.now) {
     );
     if (flat) {
       steps.push(
-        buildEvmFeeStep({ source, feeAddress: flat.address as `0x${string}`, fee: flat.fee }),
+        buildEvmFeeStep({
+          source,
+          feeAddress: flat.address as `0x${string}`,
+          fee: flat.fee,
+          rule: flat.rule,
+        }),
       );
     }
     return { quote: priced.quote, steps };
@@ -2627,7 +2645,18 @@ export function createService(deps: Deps, now: () => number = Date.now) {
     );
   }
 
+  const coins = deps.coins ? createCoinService(deps.coins, now, feeTable) : null;
+  const noCoins = () =>
+    new ApiError("route_unavailable", "Xebra does not send coins other than USDC right now.");
+
   return {
+    coinRoutes: async () => coins?.routes() ?? [],
+    coinQuote: async (q: Parameters<NonNullable<typeof coins>["quote"]>[0]) =>
+      coins ? { quote: await coins.quote(q) } : Promise.reject(noCoins()),
+    buildCoinTransfer: async (r: Parameters<NonNullable<typeof coins>["build"]>[0]) =>
+      coins ? coins.build(r) : Promise.reject(noCoins()),
+    coinStatus: async (r: Parameters<NonNullable<typeof coins>["status"]>[0]) =>
+      coins ? coins.status(r) : Promise.reject(noCoins()),
     routes,
     checkRoute,
     quoteOptions,

@@ -71,7 +71,20 @@ describe("answers that parse with their schemas", () => {
       from: "stellar",
       to: "base",
       speeds: ["standard"],
+      coins: ["USDC"],
     });
+  });
+
+  it("GET /routes is kept for longer only when the contract was read", async () => {
+    // Without the contract read the list is short, and must not be served for five minutes.
+    const short = await api({
+      stellarRoutes: async () => ({ destinations: [], domains: null }),
+    }).routes(get("/routes"));
+    expect(short.headers.get("cache-control")).toContain("s-maxage=30,");
+    const full = await api({
+      stellarRoutes: async () => ({ destinations: [], domains: new Map() }),
+    }).routes(get("/routes"));
+    expect(full.headers.get("cache-control")).toContain("s-maxage=300,");
   });
 
   it("GET /quote", async () => {

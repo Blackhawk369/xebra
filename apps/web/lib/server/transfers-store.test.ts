@@ -8,7 +8,7 @@ describe("reading the transfers record", () => {
     const [url, init] = fetcher.mock.calls[0] ?? [];
     expect(String(url)).toContain("raw.githubusercontent.com/xebra-org/xebra/proof-data/");
     // `no-store` here would make /transfers render on every visit.
-    expect(init).toEqual({ next: { revalidate: 600 } });
+    expect(init).toEqual({ next: { revalidate: 1800 } });
   });
 
   it("returns null when the copy is missing or nothing answers", async () => {

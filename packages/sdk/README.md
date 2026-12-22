@@ -42,13 +42,20 @@ Errors carry a stable `code` and a sentence for a person:
 
 ```ts
 try {
-  await xebra.quote({ from: "stellar", to: "base", amount: "500" });
+  // A quote above the route's ceiling (`quote.maximum`) is refused, not priced:
+  await xebra.quote({ from: "stellar", to: "base", amount: "20000000" });
 } catch (err) {
   if (err instanceof XebraApiError && err.code === "amount_above_maximum") {
     console.log(`At most ${err.extra.maximum} USDC per transfer.`);
   }
 }
 ```
+
+## Examples
+
+Runnable, read-only examples are in [`packages/sdk/examples`](https://github.com/xebra-org/xebra/tree/main/packages/sdk/examples): `routes.ts` prints every
+source and destination, `quote.ts` prices a transfer, and `track.ts` follows one by its burn
+transaction. None of them builds or signs a transfer.
 
 ## Rebalancing USDC inside NEAR Intents (market makers)
 

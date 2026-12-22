@@ -1,12 +1,14 @@
 import type {
   ClaimBuild,
+  Coin,
   TransferBuild,
   Quote as WireQuote,
   TransferStatus as WireStatus,
 } from "@xebra/sdk";
 import type { TransferStep } from "@xebra/sdk/build";
 import { formatUsdcAmount } from "@xebra/sdk/core";
-import type { Quote, RouteGroup, TransferStatus } from "./service";
+import type { CoinRoute } from "./coin-service";
+import type { DestId, Quote, RouteGroup, SourceId, Speed, TransferStatus } from "./service";
 
 /**
  * The service's values as the API sends them: 6-decimal bigints become decimal strings, and fields
@@ -15,15 +17,45 @@ import type { Quote, RouteGroup, TransferStatus } from "./service";
 
 const amount = (units: bigint): string => formatUsdcAmount(units);
 
-export function routesToWire(groups: RouteGroup[], complete: boolean) {
-  return {
-    routes: groups.flatMap((g) => g.to.map((d) => ({ from: g.from, to: d.id, speeds: d.speeds }))),
-    complete,
-  };
+/**
+ * The routes as the API sends them. Every route carries `coins`: USDC, and the LayerZero coins
+ * where a pair has them too (the same pair can be listed once, with all its coins).
+ */
+export function routesToWire(groups: RouteGroup[], complete: boolean, coins: CoinRoute[] = []) {
+  const routes: Array<{
+    from: SourceId;
+    to: DestId;
+    speeds: Speed[];
+    coins: Coin[];
+  }> = groups.flatMap((g) =>
+    g.to.map((d) => ({
+      from: g.from,
+      to: d.id,
+      speeds: d.speeds,
+      coins: ["USDC" as Coin, ...coinsOn(coins, g.from, d.id)],
+    })),
+  );
+  // A coin pair no USDC route lists (Stellar to Ink, say) is its own route.
+  for (const c of coins) {
+    if (!routes.some((r) => r.from === c.from && r.to === c.to)) {
+      routes.push({ from: c.from, to: c.to, speeds: ["standard"], coins: [...c.coins] });
+    }
+  }
+  return { routes, complete };
 }
+
+const coinsOn = (coins: CoinRoute[], from: string, to: string): Coin[] =>
+  coins.find((c) => c.from === from && c.to === to)?.coins ?? [];
+
+const nativeAmount = (n: { units: bigint; decimals: number }): string => {
+  const whole = n.units / 10n ** BigInt(n.decimals);
+  const frac = (n.units % 10n ** BigInt(n.decimals)).toString().padStart(n.decimals, "0");
+  return `${whole}.${frac}`.replace(/0+$/, "").replace(/\.$/, "");
+};
 
 export function quoteToWire(q: Quote): WireQuote {
   return {
+    ...(q.coin ? { coin: q.coin } : {}),
     from: q.from,
     to: q.to,
     speed: q.speed,
@@ -35,6 +67,9 @@ export function quoteToWire(q: Quote): WireQuote {
       delivery: amount(q.fees.delivery),
       // Hyperliquid only; other routes send no such field.
       ...(q.fees.activation !== undefined ? { activation: amount(q.fees.activation) } : {}),
+      ...(q.fees.network
+        ? { network: { amount: nativeAmount(q.fees.network), token: q.fees.network.token } }
+        : {}),
       total: amount(q.fees.total),
     },
     minimum: amount(q.minimum),

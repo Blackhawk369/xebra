@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   type HorizonAccount,
   STELLAR_USDC,
+  STELLAR_USDT0,
   askMessage,
   canHold,
   fetchStellarAccount,
@@ -59,6 +60,34 @@ describe("canHold: failure paths first", () => {
 
   it("XLM needs no trustline on an existing account", () => {
     expect(canHold(account(), [XLM]).tokens.XLM).toBe("yes");
+  });
+});
+
+describe("canHold: STELLAR_USDT0", () => {
+  const USDT0 = STELLAR_USDT0.mainnet;
+
+  it("treats a lookalike USDT0 from another issuer as no-trustline", () => {
+    const fake = line("USDT0", "GDFAKEISSUERNOTUSDT0NOTUSDT0NOTUSDT0NOTUSDT0NOTUSDT0NOTU", {
+      asset_type: "credit_alphanum12",
+    });
+    expect(canHold(account(fake), [USDT0]).tokens.USDT0).toBe("no-trustline");
+  });
+
+  it("handles authorised, unauthorised, and limit cases for USDT0", () => {
+    const ok = line("USDT0", USDT0.issuer, {
+      asset_type: "credit_alphanum12",
+      balance: "50.0000000",
+      limit: "100.0000000",
+      is_authorized: true,
+    });
+    expect(canHold(account(ok), [USDT0], 50).tokens.USDT0).toBe("yes");
+    expect(canHold(account(ok), [USDT0], 51).tokens.USDT0).toBe("limit");
+
+    const unauth = line("USDT0", USDT0.issuer, {
+      asset_type: "credit_alphanum12",
+      is_authorized: false,
+    });
+    expect(canHold(account(unauth), [USDT0]).tokens.USDT0).toBe("not-authorised");
   });
 });
 

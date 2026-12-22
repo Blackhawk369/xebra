@@ -39,8 +39,23 @@ export const SpeedSchema = z.enum(["standard", "fast"]).meta({
   description: "Standard waits for finality; Fast is attested sooner for Circle's fee.",
 });
 
+export const CoinSchema = z.enum(["USDC", "USDT0", "PYUSD", "USDe"]).meta({
+  id: "Coin",
+  description:
+    "The coin to send. USDC is the default and moves over Circle's CCTP; the others are issuer-run coins that move over LayerZero, between Stellar and an EVM chain.",
+  example: "USDC",
+});
+
 export const RouteSchema = z
-  .object({ from: ChainIdSchema, to: ChainIdSchema, speeds: z.array(SpeedSchema).min(1) })
+  .object({
+    from: ChainIdSchema,
+    to: ChainIdSchema,
+    speeds: z.array(SpeedSchema).min(1),
+    coins: z.array(CoinSchema).min(1).optional().meta({
+      description:
+        "The coins this route carries. Absent on an older server, where the route carries USDC only.",
+    }),
+  })
   .meta({ id: "Route" });
 
 export const RoutesSchema = z
@@ -73,6 +88,9 @@ export const QuoteRequestSchema = z.object({
       "Optional. From Hyperliquid, pass it: an account's first withdrawal costs Hyperliquid's one-time 1 USDC, and the quote includes that.",
   }),
   product: ProductSchema.optional(),
+  coin: CoinSchema.optional().meta({
+    description: "Default USDC. A coin other than USDC is priced in that coin, 1:1 with dollars.",
+  }),
 });
 
 export const FeesSchema = z
@@ -86,6 +104,13 @@ export const FeesSchema = z
       description:
         "From Hyperliquid only: Hyperliquid's one-time fee on an account's first withdrawal. Absent on other routes.",
     }),
+    network: z
+      .object({ amount: z.string().regex(/^\d+(\.\d+)?$/), token: z.string() })
+      .optional()
+      .meta({
+        description:
+          "LayerZero sends only: the delivery fee LayerZero charges, paid in the source chain's gas coin (XLM or ETH, for example) on top of `total`, not taken from the amount.",
+      }),
     total: AmountOutSchema,
   })
   .meta({ id: "Fees" });
@@ -100,7 +125,9 @@ export const QuoteSchema = z
     to: ChainIdSchema,
     /** Echoes the speed priced. */
     speed: SpeedSchema,
-    /** What the sender sends, in USDC. */
+    /** The coin priced: USDC, or an issuer-run coin sent over LayerZero. Absent means USDC. */
+    coin: CoinSchema.optional(),
+    /** What the sender sends, in `coin`. */
     amount: AmountOutSchema,
     /** What arrives: `amount` minus `fees.total`. */
     recipientGets: AmountOutSchema,
@@ -137,7 +164,8 @@ export const UnsignedTxSchema = z
       chainId: z.number().int(),
       to: z.string().regex(/^0x[0-9a-fA-F]{40}$/),
       data: z.string().regex(/^0x[0-9a-fA-F]*$/),
-      value: z.literal("0"),
+      // Wei. Zero except on a LayerZero send, which carries LayerZero's delivery fee.
+      value: z.string().regex(/^\d+$/),
     }),
     z.object({ kind: z.literal("sui"), json: z.string() }),
     z.object({
@@ -191,7 +219,7 @@ export const UnsignedTxSchema = z
 
 export const TransferStepSchema = z
   .object({
-    id: z.enum(["approve", "burn", "fee", "open_account", "claim"]),
+    id: z.enum(["approve", "burn", "send", "fee", "open_account", "claim"]),
     chain: ChainIdSchema,
     description: z.string(),
     tx: UnsignedTxSchema,
@@ -217,6 +245,10 @@ export const TransferRequestSchema = z
       description: "Refuse if fees have risen above this, typically the total you showed.",
     }),
     product: ProductSchema.optional(),
+    coin: CoinSchema.optional().meta({
+      description:
+        "Default USDC. USDT0, PYUSD and USDe go between Stellar and an EVM chain over LayerZero: the steps are an approval where the coin needs one, the send, then Xebra's fee in the same coin.",
+    }),
     signatureChainId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional().meta({
       description:
         "From Hyperliquid only: the chain id the signing wallet is on (wallets refuse typed data for another chain). Default 42161, Arbitrum.",
@@ -329,6 +361,7 @@ export const ProblemSchema = z
   })
   .meta({ id: "Problem", description: "An RFC 9457 problem. `detail` is written for a person." });
 
+export type Coin = z.infer<typeof CoinSchema>;
 export type Route = z.infer<typeof RouteSchema>;
 export type Routes = z.infer<typeof RoutesSchema>;
 export type QuoteRequest = z.input<typeof QuoteRequestSchema>;

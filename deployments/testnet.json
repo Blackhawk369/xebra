@@ -26,5 +26,23 @@
     "arbiter": "GAK6PMDBP4JSAYMIVWOXE5ESIY5F6U6JVEXRNO22J7WHGAB4H46ACMDQ",
     "challengeWindowSecs": 60,
     "note": "Throwaway e2e-* identities. The Solana delivery in the run recorded in scripts/e2e-demo/README.md was a stub."
+  },
+  "stellarArrival": {
+    "network": "Stellar testnet (protocol 30 at deploy)",
+    "deployedAt": "2026-12-21",
+    "sourceCommit": "b9e10a0",
+    "contractId": "CDYMC2SRSPGUFITWC2GSQUG7YXYJDKX2NPCXRZPWUV7VJHTLUATKJMPS",
+    "wasmHash": "e4d2a807f50cc36627a3f3beef80c69e3ac868a78b128d5c5fafd7cb9af831bf",
+    "adapterWasmHash": "2837b7eb0f639ac5fa3619d876cb9b44cf0dff991db7cf183935994e9ed4084c",
+    "usdc": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+    "messageTransmitter": "CBJ6MTCKKZG73PMDZCJMSFRD7DQEMI4FKDH7CGDSV4W6FHCRBCQAVVJY",
+    "tokenMessengerMinter": "CDNG7HXAPBWICI2E3AUBP3YZWZELJLYSB6F5CC7WLDTLTHVM74SLRTHP",
+    "feeRecipient": "GCWQUQGJ772J5BOT6LOAZOJPK4HI6ZTTPSYMWWHPGL3CKNBTHSSOMMGD",
+    "maxAction": "10000000000",
+    "adapter": "CCGIXSJ73CAYYSQLOROVU3G4EPERCMACIDFD5XPLSIOD7QYG4H674QNE",
+    "vault": "CAHHGFL6LRPT3D5NKY4NOZNSPQWZERTMYR4IYHMSHRTFGATXMKTRTE6J",
+    "vaultNote": "DeFindex's own testnet factory and vault wasm, holding Circle testnet USDC, with no strategy (earns nothing)",
+    "mockAdapter": "CDITZZHLO5GPNBHR3ZFFJSYMLYGIXQH4QOXT3X34ERPARVQRC77P53RE",
+    "mockVault": "CAO7M4EOUEYC5YIEQLA5MZW7DPYEP2RU5AZGCOLUPPYPIMC6YT7BCNAU"
   }
 }

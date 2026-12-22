@@ -1,0 +1,38 @@
+[package]
+name = "xebra-arrival"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+doctest = false
+
+[workspace]
+members = ["adapter", "mock-vault"]
+
+[dependencies]
+# `hazmat-address` turns a 32-byte CCTP field into a contract address and back. It is used only for
+# contract ids, never for account keys.
+soroban-sdk = { version = "27.0.6", features = ["hazmat-address"] }
+
+[dev-dependencies]
+soroban-sdk = { version = "27.0.6", features = ["testutils", "hazmat-address"] }
+proptest = "1"
+stellar-strkey = "0.0.16"
+xebra-arrival-adapter = { path = "adapter" }
+xebra-arrival-mock-vault = { path = "mock-vault" }
+
+[profile.release]
+opt-level = "z"
+overflow-checks = true
+debug = 0
+strip = "symbols"
+debug-assertions = false
+panic = "abort"
+codegen-units = 1
+lto = true
+
+[profile.release-with-logs]
+inherits = "release"
+debug-assertions = true

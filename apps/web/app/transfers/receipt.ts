@@ -1,5 +1,6 @@
 import type { DeliveryState } from "@xebra/cctp-client";
 import { EVM_CHAINS, isEvmChainId } from "@xebra/sdk/core";
+import { formatUsdcDisplay, formatUtcDate } from "../../lib/format-locale";
 import type { RecordResult, RecordedTransfer, TransfersRecord } from "../../lib/transfers-record";
 
 /**
@@ -22,26 +23,36 @@ export function findTransfer(record: TransfersRecord, tx: string): RecordedTrans
   return record.transfers.find((t) => sameTx(t.sourceTx, wanted)) ?? null;
 }
 
-const usdc = (n: number, digits: number) =>
-  `${n.toLocaleString("en-US", { minimumFractionDigits: digits, maximumFractionDigits: 6 })} USDC`;
+const usdc = (n: number, digits: number, coin = "USDC") =>
+  `${formatUsdcDisplay(n, { minDecimals: digits, maxDecimals: 6 })} ${coin}`;
+
+/**
+ * What the arrival contract did, in plain words, from the recorded event and never inferred. Shares
+ * are the vault's own, which have 7 decimals as Stellar USDC does.
+ */
+export function arrivalOutcomeLine(arrival: RecordedTransfer["arrival"]): string | null {
+  if (!arrival) return null;
+  if (arrival.outcome !== "deposited") return "Arrived as USDC";
+  const shares = Number(arrival.shares) / 1e7;
+  return shares > 0
+    ? `Added to their savings (${formatUsdcDisplay(shares, { minDecimals: 2, maxDecimals: 7 })} shares)`
+    : "Added to their savings";
+}
 
 /** What the pass prints. `null` means the record does not have it, so the pass leaves it out. */
 export function receiptFigures(t: RecordedTransfer): {
   sent: string | null;
   fees: string | null;
   date: string;
+  arrival: string | null;
 } {
   const known = [t.xebraFee, t.circleFee].filter((f): f is number => f !== null);
   const fees = known.length ? Math.round(known.reduce((a, b) => a + b, 0) * 1e6) / 1e6 : null;
   return {
-    sent: t.amount === null ? null : usdc(t.amount, 2),
-    fees: fees === null ? null : usdc(fees, 2),
-    date: new Date(t.at).toLocaleDateString("en-GB", {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-      timeZone: "UTC",
-    }),
+    sent: t.amount === null ? null : usdc(t.amount, 2, t.coin),
+    fees: fees === null ? null : usdc(fees, 2, t.coin),
+    date: formatUtcDate(t.at),
+    arrival: arrivalOutcomeLine(t.arrival),
   };
 }
 

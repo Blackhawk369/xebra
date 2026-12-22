@@ -93,6 +93,7 @@ describe("sentAgo", () => {
 describe("mergeWithRecord", () => {
   const rec = (over: Partial<RecordedTransfer> = {}): RecordedTransfer => ({
     id: "stellar:0x1",
+    coin: "USDC",
     source: "stellar",
     to: "base",
     proof: "contract",

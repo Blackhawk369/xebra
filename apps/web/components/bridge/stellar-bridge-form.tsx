@@ -21,6 +21,7 @@ import {
 import type React from "react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { takeCarriedAddress } from "../../lib/address-family";
+import { friendlyAmountError } from "../../lib/amount-error";
 import {
   type BridgeChainConfig,
   type BridgeQuote,
@@ -93,6 +94,7 @@ import { Notice } from "../ui/notice";
 import { StripeRule } from "../ui/stripe-rule";
 import { useWallets } from "../wallet/wallet-provider";
 import { ChainPicker, PickerLabel } from "./chain-picker";
+import { CHECK_PENDING, CHECK_STEP } from "./progress-words";
 import { CopyButton } from "./receipt";
 import { SuiNameStatus, SuiRecipientPanel, UseMyWallet } from "./recipient-panels";
 import { RouteTrack } from "./route-track";
@@ -109,6 +111,7 @@ import {
   TheyGet,
   today,
 } from "./send-ui";
+import { useDebouncedAmountError } from "./use-debounced-error";
 import { useSuiRecipient } from "./use-sui-name";
 import { VeilSource } from "./veil-source";
 
@@ -652,8 +655,8 @@ export function StellarBridgeForm({
     try {
       const parsed = parseUsdc(amountInput);
       return parsed <= 0n ? "Enter an amount greater than zero." : null;
-    } catch (err) {
-      return formatError(err);
+    } catch {
+      return friendlyAmountError(amountInput, 7);
     }
   }, [amountInput]);
 
@@ -839,6 +842,7 @@ export function StellarBridgeForm({
 
   const amountProblem =
     amountError ?? (sendsWithVeil ? veilAmountProblem(amount) : null) ?? routeMinimumProblem;
+  const amountShown = useDebouncedAmountError(amountInput, amountProblem, amount === null);
 
   // Quote is debounced: every keystroke would otherwise be a Soroban simulation.
   useEffect(() => {
@@ -1595,7 +1599,7 @@ export function StellarBridgeForm({
         }),
       );
       // Soroban `PENDING` only guarantees queueing. Wait for Horizon ledger confirmation before
-      // handing the hash to Circle so an on-chain `FAILED` tx never sits at "Waiting for Circle".
+      // handing the hash to Circle so an on-chain `FAILED` tx never sits at "Waiting for the check to finish".
       setStep("Waiting for Stellar to confirm");
       let waitOutcome: StellarWaitOutcome = "confirmed";
       try {
@@ -1749,12 +1753,12 @@ export function StellarBridgeForm({
                   ? (sentRelayed ? SUI_RELAYED_RECEIPT : CLAIM_ONLY_RECEIPT).intro
                   : `Circle moves it to ${stellarDestination(sentTo).name}. Nothing for you to do.`
               }
-              steps={["You approve", "Leaves Stellar", "Circle confirms", "They get it"]}
+              steps={["You approve", "Leaves Stellar", CHECK_STEP, "They get it"]}
               done={delivery?.status === "known" && delivery.state === "forwarding" ? 3 : 2}
               nowLine={
                 delivery?.status === "known" && delivery.state === "forwarding"
                   ? `Circle is delivering to ${stellarDestination(sentTo).name}`
-                  : "Waiting for Circle to confirm"
+                  : CHECK_PENDING
               }
               stuck={
                 <>
@@ -1774,7 +1778,7 @@ export function StellarBridgeForm({
                   <p>
                     {delivery?.status === "known" && delivery.state === "forwarding"
                       ? `Circle is delivering to ${stellarDestination(sentTo).name}.`
-                      : "Waiting for Circle to attest the transfer."}
+                      : `${CHECK_PENDING}.`}
                   </p>
                   <p className="mt-1.5">
                     You can track or complete the transfer on the{" "}
@@ -1810,7 +1814,7 @@ export function StellarBridgeForm({
         ) : burnReceipt?.kind === "waiting-stellar" ? (
           <MovingScreen
             lede="Stellar is confirming your payment."
-            steps={["You approve", "Leaves Stellar", "Circle confirms", "They get it"]}
+            steps={["You approve", "Leaves Stellar", CHECK_STEP, "They get it"]}
             done={1}
             nowLine={burnReceipt.statusText}
             stuck={
@@ -2054,7 +2058,8 @@ export function StellarBridgeForm({
                 setAmountInput(v);
                 setSubmitError(null);
               }}
-              error={amountProblem}
+              error={amountShown.shown}
+              onBlur={amountShown.onBlur}
               balance={
                 maxInput !== null
                   ? { text: maxInput, onMax: () => setAmountInput(maxInput) }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { formatUsdcDisplay } from "../../lib/format-locale";
 import { type Ends, type RouteMap, chainGroups, choose, pickable } from "../../lib/route-map";
 import { usePageVisible } from "../../lib/use-page-visible";
 import { CHAIN_NAMES, type Chain, ChainGlyph } from "./chain-glyph";
@@ -316,11 +317,7 @@ export function SendTiles({
                           </span>
                           {g.title === "Your money" && balances?.[k] !== undefined && (
                             <span className="tabular whitespace-nowrap text-sm text-ink2">
-                              {balances[k]?.toLocaleString("en-US", {
-                                minimumFractionDigits: 2,
-                                maximumFractionDigits: 2,
-                              })}{" "}
-                              USDC
+                              {formatUsdcDisplay(balances[k])} USDC
                             </span>
                           )}
                           <span className="w-4 flex-none text-accent">{here && <Tick />}</span>

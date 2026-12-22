@@ -44,6 +44,27 @@ export function absoluteUrl(path: string): string {
  */
 export const IS_PRODUCTION_DEPLOYMENT = process.env.VERCEL_ENV === "production";
 
+const OG_LOCALE: Record<string, string> = {
+  en: "en_US",
+  es: "es_ES",
+  "pt-BR": "pt_BR",
+};
+
+/** Builds hreflang alternates (including `x-default`) only for locales that have a translation. */
+export function languageAlternates(
+  path: string,
+  translatedLocales?: readonly string[],
+): Record<string, string> | undefined {
+  if (!translatedLocales || translatedLocales.length <= 1) return undefined;
+  const clean = path.startsWith("/") ? path : `/${path}`;
+  const languages: Record<string, string> = {};
+  for (const loc of translatedLocales) {
+    languages[loc] = loc === "en" ? clean : `/${loc}${clean}`;
+  }
+  languages["x-default"] = clean;
+  return languages;
+}
+
 /**
  * A page's metadata: its title, description, canonical address, and the link preview (Open Graph
  * and X) with its own image. Every indexable page goes through this, so none of them can forget the
@@ -55,6 +76,8 @@ export function pageMetadata({
   path,
   image = "/og/home",
   markdownPath,
+  locale = "en",
+  translatedLocales,
 }: {
   /** The page's own title; the layout appends "· Xebra". Omit for the home page. */
   title?: string;
@@ -63,14 +86,20 @@ export function pageMetadata({
   image?: string;
   /** The page's Markdown copy, linked as an alternate for agents that prefer it. */
   markdownPath?: string;
+  /** BCP-47 locale of this page (defaults to `"en"`). */
+  locale?: string;
+  /** Locales that actually have a translated version of this page (never list untranslated ones). */
+  translatedLocales?: readonly string[];
 }): Metadata {
   const fullTitle = title ? `${title} · ${SITE_NAME}` : HOME_TITLE;
   const images = [{ url: image, width: 1200, height: 630, alt: fullTitle }];
+  const languages = languageAlternates(path, translatedLocales);
   return {
     ...(title ? { title } : {}),
     description,
     alternates: {
-      canonical: path,
+      canonical: locale === "en" ? path : `/${locale}${path.startsWith("/") ? path : `/${path}`}`,
+      ...(languages ? { languages } : {}),
       ...(markdownPath ? { types: { "text/markdown": markdownPath } } : {}),
     },
     openGraph: {
@@ -79,7 +108,7 @@ export function pageMetadata({
       url: path,
       siteName: SITE_NAME,
       type: "website",
-      locale: "en_US",
+      locale: OG_LOCALE[locale] ?? "en_US",
       images,
     },
     twitter: {

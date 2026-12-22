@@ -1,5 +1,7 @@
 # Going live
 
+> **Historical record:** This document captures the October 2026 launch checklist and is no longer the current product status — see [`README.md`](../README.md#status) for live routes and delivery status.
+
 **Status (2026-10-14):** steps 1–5 of §5 are done, and the app has since moved from wrapper v1 and
 the relay to wrapper v2 and Circle's Forwarding Service (merged 2026-09-30; see
 [`cutover-v2.md`](./cutover-v2.md) and [`relay-removal.md`](./relay-removal.md)). There is no relay,

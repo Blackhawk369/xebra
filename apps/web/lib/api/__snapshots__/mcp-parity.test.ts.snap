@@ -143,3 +143,157 @@ exports[`MCP answers are unchanged by the service refactor > quote_transfer {"fr
   "text": "Sending 1,234.567891 USDC from Stellar to Solana: total fee 1.2345678 USDC (Circle's delivery 0.02, Xebra 1.2145678). The recipient receives about 1,233.333323 USDC. Circle status: ok. If the recipient wallet has no USDC account yet, opening one costs Circle roughly twice as much more and the page shows that fee before signing. Fees can move before signing; the page shows the final figure.",
 }
 `;
+
+exports[`MCP answers into Stellar and Sui > list_routes {} 1`] = `
+{
+  "data": {
+    "routes": [
+      {
+        "from": "stellar",
+        "to": [
+          {
+            "id": "solana",
+            "name": "Solana",
+          },
+          {
+            "id": "base",
+            "name": "Base",
+          },
+          {
+            "id": "sui",
+            "name": "Sui",
+          },
+        ],
+      },
+      {
+        "from": "base",
+        "to": [
+          {
+            "id": "stellar",
+            "name": "Stellar",
+          },
+          {
+            "id": "sui",
+            "name": "Sui",
+          },
+        ],
+      },
+      {
+        "from": "arc",
+        "to": [
+          {
+            "id": "base",
+            "name": "Base",
+          },
+        ],
+      },
+    ],
+  },
+  "error": false,
+  "text": "Xebra routes (native USDC, Circle CCTP):
+From Stellar (stellar) to: Solana (solana), Base (base), Sui (sui)
+From Base (base) to: Stellar (stellar), Sui (sui)
+From Arc (arc) to: Base (base)
+To send, use create_transfer_link and have the person open it and sign in their own wallet.",
+}
+`;
+
+exports[`MCP answers into Stellar and Sui > quote_transfer {"from":"base","to":"stellar","amount":"0.5"} 1`] = `
+{
+  "data": {
+    "circle": "ok",
+    "from": "base",
+    "options": [],
+    "sent": "0.50",
+    "to": "stellar",
+  },
+  "error": false,
+  "text": "Sending 0.50 USDC from Base to Stellar:
+standard: Send at least 1.010101 USDC from Base to Stellar.
+Circle status: ok. Circle does not deliver into Stellar: Xebra's relayer finishes the transfer, and the recipient can claim it at xebra.exchange/claim if it does not arrive. Fees can move before signing; the page shows the final figure.",
+}
+`;
+
+exports[`MCP answers into Stellar and Sui > quote_transfer {"from":"base","to":"stellar","amount":"1.010101"} 1`] = `
+{
+  "data": {
+    "circle": "ok",
+    "from": "base",
+    "options": [
+      {
+        "fee": "0.010101",
+        "received": "1.00",
+        "speed": "standard",
+      },
+    ],
+    "sent": "1.010101",
+    "to": "stellar",
+  },
+  "error": false,
+  "text": "Sending 1.010101 USDC from Base to Stellar:
+standard: fee 0.010101 USDC, recipient receives about 1.00 USDC
+Circle status: ok. Circle does not deliver into Stellar: Xebra's relayer finishes the transfer, and the recipient can claim it at xebra.exchange/claim if it does not arrive. Fees can move before signing; the page shows the final figure.",
+}
+`;
+
+exports[`MCP answers into Stellar and Sui > quote_transfer {"from":"base","to":"stellar","amount":"20"} 1`] = `
+{
+  "data": {
+    "circle": "ok",
+    "from": "base",
+    "options": [
+      {
+        "fee": "0.012",
+        "received": "19.988",
+        "speed": "standard",
+      },
+    ],
+    "sent": "20.00",
+    "to": "stellar",
+  },
+  "error": false,
+  "text": "Sending 20.00 USDC from Base to Stellar:
+standard: fee 0.012 USDC, recipient receives about 19.988 USDC
+Circle status: ok. Circle does not deliver into Stellar: Xebra's relayer finishes the transfer, and the recipient can claim it at xebra.exchange/claim if it does not arrive. Fees can move before signing; the page shows the final figure.",
+}
+`;
+
+exports[`MCP answers into Stellar and Sui > quote_transfer {"from":"base","to":"sui","amount":"20"} 1`] = `
+{
+  "data": {
+    "circle": "ok",
+    "from": "base",
+    "options": [
+      {
+        "fee": "0.012",
+        "received": "19.988",
+        "speed": "standard",
+      },
+    ],
+    "sent": "20.00",
+    "to": "sui",
+  },
+  "error": false,
+  "text": "Sending 20.00 USDC from Base to Sui:
+standard: fee 0.012 USDC, recipient receives about 19.988 USDC
+Circle status: ok. Circle does not deliver into Sui: Xebra's relayer finishes the transfer, and the recipient can claim it at xebra.exchange/claim if it does not arrive. Fees can move before signing; the page shows the final figure.",
+}
+`;
+
+exports[`MCP answers into Stellar and Sui > quote_transfer {"from":"stellar","to":"sui","amount":"20"} 1`] = `
+{
+  "data": {
+    "circle": "ok",
+    "circleDeliveryFee": "0.00",
+    "fee": "0.30",
+    "from": "stellar",
+    "recipientReceives": "19.70",
+    "sent": "20.00",
+    "speed": "standard",
+    "to": "sui",
+    "xebraFee": "0.30",
+  },
+  "error": false,
+  "text": "Sending 20.00 USDC from Stellar to Sui: total fee 0.30 USDC (Circle's delivery 0.00, Xebra 0.30). The recipient receives about 19.70 USDC. Circle status: ok. Fees can move before signing; the page shows the final figure.",
+}
+`;

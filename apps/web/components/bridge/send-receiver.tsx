@@ -26,7 +26,7 @@ import {
   looksLikeAddress,
   shortAddress,
 } from "../../lib/beneficiaries";
-import { applyMemo } from "../../lib/stellar-memo";
+import { applyMemo, memoLeftBehind } from "../../lib/stellar-memo";
 import { CHAIN_NAMES, type Chain } from "./chain-glyph";
 import { useBeneficiaries } from "./use-beneficiaries";
 
@@ -482,6 +482,29 @@ export const SendHold = createContext<((part: string, held: boolean) => void) | 
  */
 const typedMemos = new Map<string, { base: string; memo: string }>();
 
+/** A memo that came with a pasted payment link: the address now holds it, and the box shows it. */
+export function rememberLinkMemo(address: string, base: string, memo: string): void {
+  typedMemos.set(address, { base, memo });
+}
+
+/**
+ * What the last pasted payment link said besides its recipient. Kept outside the field: a paste can
+ * switch the destination chain, which mounts a new form, and the notes must still be there.
+ */
+let linkNotes: { address: string; notes: string[] } | null = null;
+
+export function keepLinkNotes(address: string, notes: string[]): void {
+  linkNotes = { address, notes };
+}
+
+export function forgetLinkNotes(): void {
+  linkNotes = null;
+}
+
+export function linkNotesFor(address: string): string[] {
+  return linkNotes?.address === address ? linkNotes.notes : [];
+}
+
 /**
  * "Add a memo (needed for exchanges)" under a Stellar address (f.html `#memoAdd` / `#memoBox`). A
  * memo ID is carried by turning the G... address into the exchange's M... address for it; a text
@@ -512,6 +535,20 @@ export function StellarMemo({
     setMemoBase(base);
     setMemo(typed?.memo ?? "");
     setOpen(Boolean(typed));
+  }
+  // The field went back to the plain account from outside the box: the memo is not in it any more.
+  const [seen, setSeen] = useState(a);
+  if (a !== seen) {
+    setSeen(a);
+    if (memoLeftBehind(a, base, memo)) {
+      setMemo("");
+      setOpen(false);
+    }
+  }
+  // A memo set from outside (a pasted link) is shown, not left behind a closed box.
+  if (typed && typed.memo !== memo.trim()) {
+    setMemo(typed.memo);
+    setOpen(true);
   }
   const result = base ? applyMemo(base, memo) : null;
   const error = result && !result.ok ? result.error : null;

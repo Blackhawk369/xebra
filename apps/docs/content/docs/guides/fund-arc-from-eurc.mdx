@@ -1,0 +1,78 @@
+---
+title: Fund an Arc transfer from EURC
+description: Swap EURC to USDC on Arc first, keep 0.05 USDC for Arc's gas, then quote the transfer with the USDC that arrived.
+---
+
+Xebra moves USDC, and on Arc the transfer's gas is paid in USDC too. A sender who holds EURC on Arc
+swaps it to USDC first, in its own transaction that they confirm themselves. Then they start a new
+Xebra transfer with the USDC they actually received.
+
+Xebra does not build, sign or price the swap. Use any exchange or aggregator on Arc.
+
+## How much USDC the sender needs
+
+On Arc the API keeps **0.05 USDC** back for gas. A transfer of `amount` needs `amount + 0.05` USDC in
+the sender's wallet. With less, `createTransfer` answers
+[`insufficient_balance`](/docs/errors/insufficient_balance), whose `have` and `need` fields say
+exactly what is held and what is needed.
+
+So judge a swap by its **minimum** USDC out, not its estimate. The estimate is what the swap usually
+gives; the minimum is the least it can give before it reverts. To send 100 USDC from a wallet that
+holds no USDC yet:
+
+| Swap quote | Can the sender then send 100 USDC? |
+|---|---|
+| Minimum out is 100.05 or more | Yes |
+| Estimate is 100.05 or more, minimum is below it | Not certain: the swap can land short of what the transfer needs |
+| Minimum out is below 100.05 | No: swap more EURC, or send less |
+
+USDC already in the wallet counts. The swap only has to cover `amount + 0.05` minus what the
+sender holds.
+
+## The steps
+
+1. Read the sender's USDC balance on Arc.
+2. Get a quote for the EURC to USDC swap. Check that the balance plus the swap's minimum out is at
+   least `amount + 0.05`.
+3. The sender confirms the swap in their wallet. Wait for it to settle.
+4. Read the USDC balance again. Send at most the new balance minus 0.05.
+5. Quote and build the transfer as in [Send from an EVM chain](/docs/guides/send-from-evm).
+
+Quote the transfer after the swap, not before. A Xebra quote expires, and the amount to send is only
+known once the swap has settled.
+
+## In code
+
+```ts twoslash
+import { createXebraClient } from "@xebra/sdk";
+
+// Your swap provider's quote, and your read of the sender's USDC on Arc. Both in USDC's base
+// units (6 decimals).
+declare function swapQuote(eurcIn: bigint): Promise<{ minUsdcOut: bigint }>;
+declare function usdcOnArc(address: string): Promise<bigint>;
+
+const ARC_GAS_RESERVE = 50_000n; // 0.05 USDC, kept back for Arc's gas
+const sender = "0xSender...";
+const toSend = 100_000_000n; // 100 USDC
+
+// Before the swap: will its worst case be enough?
+const held = await usdcOnArc(sender);
+const { minUsdcOut } = await swapQuote(95_000_000n);
+if (held + minUsdcOut < toSend + ARC_GAS_RESERVE) {
+  throw new Error("Swap more EURC or send less: the swap's minimum does not cover the transfer.");
+}
+
+// After the sender's swap has settled: quote with the USDC that is really there.
+const spendable = (await usdcOnArc(sender)) - ARC_GAS_RESERVE;
+const amount = spendable < toSend ? spendable : toSend;
+
+const xebra = createXebraClient();
+const quote = await xebra.quote({
+  from: "arc",
+  to: "base",
+  amount: (Number(amount) / 1e6).toString(),
+});
+```
+
+From here the transfer is the same as any other from Arc: see
+[Send from an EVM chain](/docs/guides/send-from-evm).

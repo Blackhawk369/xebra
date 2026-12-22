@@ -13,6 +13,7 @@ import type { AptosBuildAnswer } from "../aptos/build";
 import type { AptosDestination } from "../aptos/config";
 import type { WrapperSettings } from "../evm-wrapper";
 import type { SuiNameResult } from "../suins";
+import type { CoinDeps } from "./coin-service";
 
 /**
  * Everything the service layer reads from the outside world. The real wiring is
@@ -127,6 +128,10 @@ export interface Deps {
    * wiring in `lib/hyperliquid/live.ts`.
    */
   hyperliquid?: HyperliquidDeps;
+  /**
+   * USDT0, PYUSD and USDe over LayerZero (`lib/api/coin-service.ts`). Absent: no coin routes.
+   */
+  coins?: CoinDeps;
 }
 
 /** What a withdrawal from Hyperliquid reads. Nothing here signs or sends. */
@@ -242,7 +247,8 @@ export interface BuildDeps {
     recipient: string;
     maxFee: bigint;
     /** Xebra's flat fee, to `owner`'s USDC account in the same transaction. */
-    fee?: { owner: string; amount: bigint };
+    /** `rule`: the fee-table rule that priced it, named in the memo. */
+    fee?: { owner: string; amount: bigint; rule?: string };
   }): Promise<TransferStep>;
   /** The Stellar mint of a Solana burn into Stellar, with `payer` paying the fee. */
   solanaStellarClaim?(

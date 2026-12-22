@@ -11,7 +11,8 @@ import {
  * What the bridge screen needs to know before it offers Sui as a source. Always answers 200, so a
  * deployment with the feature off is `{ enabled: false }` rather than a 404 in the console.
  */
-export const dynamic = "force-dynamic";
+// Built once: env values only change with a new deployment.
+export const dynamic = "force-static";
 
 export function GET(): Response {
   const enabled = suiStellarEnabled();
@@ -28,6 +29,5 @@ export function GET(): Response {
           solana: suiSendsToSolana(),
         }
       : { enabled },
-    { headers: { "cache-control": "no-store" } },
   );
 }

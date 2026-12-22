@@ -203,9 +203,10 @@ export interface EvmBridgeRequest {
   via?: { address: string; maxWrapperFee: bigint } | null;
   /**
    * Xebra's flat fee, straight to Circle only (the wrapper takes its own): a USDC transfer to
-   * Xebra's fee address, asked for right after the burn. `amount` above is the burn.
+   * Xebra's fee address, asked for right after the burn. `amount` above is the burn. `rule`, the
+   * fee-table rule that priced it, is named in the fee's tag.
    */
-  xebraFee?: { address: string; amount: bigint } | null;
+  xebraFee?: { address: string; amount: bigint; rule?: string } | null;
   /** Optional polling overrides used in tests for the post-error pending-nonce check. */
   nonceCheck?: { attempts?: number; intervalMs?: number };
 }
@@ -382,6 +383,7 @@ export async function submitEvmBridge(req: EvmBridgeRequest): Promise<EvmBridgeR
       source,
       feeAddress: xebraFee.address as Hex,
       fee: xebraFee.amount,
+      ...(xebraFee.rule ? { rule: xebraFee.rule } : {}),
     });
     if (fee.tx.kind === "evm") {
       try {

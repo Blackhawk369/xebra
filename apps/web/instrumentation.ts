@@ -6,7 +6,9 @@
  * in, has no equivalent here.
  */
 export async function register() {
-  if (process.env.NEXT_RUNTIME === "nodejs") {
+  // With nowhere to send telemetry, do not load it: the SDK costs CPU on every cold start, and
+  // without an endpoint it only retries localhost.
+  if (process.env.NEXT_RUNTIME === "nodejs" && process.env.OTEL_EXPORTER_OTLP_ENDPOINT) {
     const { startObservability } = await import("@xebra/observability");
     startObservability({ serviceName: "web" });
   }

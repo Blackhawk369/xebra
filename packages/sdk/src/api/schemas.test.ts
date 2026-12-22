@@ -9,6 +9,7 @@ import {
   FeesSchema,
   ProblemSchema,
   QuoteRequestSchema,
+  RouteSchema,
   TransferRequestSchema,
   TransferStatusSchema,
   TransferStepSchema,
@@ -241,5 +242,60 @@ describe("a problem's issues", () => {
     expect(published.properties.issues?.type).toBe("array");
     expect(published.properties.issues?.items?.required).toEqual(["path", "message"]);
     expect(published.required).not.toContain("issues");
+  });
+});
+
+describe("coins other than USDC", () => {
+  const base = { from: "stellar", to: "ethereum", amount: "10" };
+
+  it("take an optional coin on a quote and a transfer, and refuse a coin that is not one", () => {
+    expect(QuoteRequestSchema.safeParse({ ...base, coin: "USDT0" }).success).toBe(true);
+    expect(QuoteRequestSchema.safeParse(base).success).toBe(true);
+    expect(QuoteRequestSchema.safeParse({ ...base, coin: "DOGE" }).success).toBe(false);
+    const transfer = { ...base, sender: "G", recipient: "0x0" };
+    expect(TransferRequestSchema.safeParse({ ...transfer, coin: "PYUSD" }).success).toBe(true);
+    expect(TransferRequestSchema.safeParse({ ...transfer, coin: "usdt0" }).success).toBe(false);
+  });
+
+  it("list their coins on a route, and an older server's route without them still parses", () => {
+    const route = { from: "stellar", to: "ethereum", speeds: ["standard"] };
+    expect(RouteSchema.safeParse(route).success).toBe(true);
+    expect(RouteSchema.safeParse({ ...route, coins: ["USDC", "USDT0"] }).success).toBe(true);
+    expect(RouteSchema.safeParse({ ...route, coins: [] }).success).toBe(false);
+  });
+
+  it("carry LayerZero's fee with a value on the send step, and no more than wei as that value", () => {
+    const step = {
+      id: "send",
+      chain: "arbitrum",
+      description: "Send",
+      expiresAt: null,
+      tx: {
+        kind: "evm",
+        chainId: 42161,
+        to: `0x${"1".repeat(40)}`,
+        data: "0x",
+        value: "9287136669094",
+      },
+    };
+    expect(TransferStepSchema.safeParse(step).success).toBe(true);
+    expect(
+      TransferStepSchema.safeParse({ ...step, tx: { ...step.tx, value: "0.1" } }).success,
+    ).toBe(false);
+    expect(TransferStepSchema.safeParse({ ...step, id: "swap" }).success).toBe(false);
+  });
+
+  it("show LayerZero's fee apart from the total", () => {
+    const fees = {
+      xebra: "0.02",
+      circle: "0",
+      delivery: "0",
+      network: { amount: "6.1648655", token: "XLM" },
+      total: "0.02",
+    };
+    expect(FeesSchema.safeParse(fees).success).toBe(true);
+    expect(FeesSchema.safeParse({ ...fees, network: { amount: "-1", token: "XLM" } }).success).toBe(
+      false,
+    );
   });
 });

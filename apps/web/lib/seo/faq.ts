@@ -26,11 +26,11 @@ export function faqFor(arcViaWrapper: boolean): Faq[] {
     },
     {
       q: "How long does a transfer take?",
-      a: "Usually a few minutes. Circle attests the burn once the chain you send from has finalised it, and its Forwarding Service then mints on the destination and pays the gas there.",
+      a: "Usually a few minutes. Circle attests the burn once the chain you send from has finalised it. On most chains Circle's Forwarding Service then mints on the destination and pays the gas there. Into Stellar and Sui, Circle does not deliver: Xebra's relayer finishes the mint, or the receiver can at [claim](/claim).",
     },
     {
       q: "What happens if my transfer does not arrive?",
-      a: "It is not lost. Every burn is attested by Circle and can be minted on the destination by anyone, so you can finish it yourself: open [claim](/claim), paste the burn's transaction hash, and submit the mint from your own wallet. You pay that chain's gas, a cent or so.",
+      a: "It is not lost. Every burn is attested by Circle and can be minted on the destination by anyone. On most chains Circle delivers it; into Stellar and Sui, Xebra's relayer finishes it, or the receiver can. To finish it yourself, open [claim](/claim), paste the burn's transaction hash, and submit the mint from your own wallet. You pay that chain's gas, a cent or so. Into Stellar, the receiver needs USDC added to their wallet first.",
     },
     {
       q: "Does Xebra hold my funds?",

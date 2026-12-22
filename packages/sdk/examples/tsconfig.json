@@ -1,0 +1,12 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "incremental": false,
+    "types": ["node"],
+    "paths": {
+      "@xebra/sdk": ["../src/index.ts"]
+    }
+  },
+  "include": ["*.ts"]
+}

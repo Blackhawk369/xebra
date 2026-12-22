@@ -2,6 +2,7 @@ import { decodeFunctionData, parseAbi } from "viem";
 import { describe, expect, it } from "vitest";
 import { TransferStepSchema } from "../api/schemas.js";
 import { EVM_CHAINS } from "../core/chains/evm.js";
+import { feeRuleIn, readAttribution } from "../core/tag.js";
 import { APTOS_CCTP, buildAptosFeeStep } from "./aptos.js";
 import { buildEvmFeeStep } from "./evm.js";
 
@@ -23,6 +24,23 @@ describe("fee steps", () => {
     expect(call.functionName).toBe("transfer");
     expect(call.args).toEqual([FEE_ADDRESS, 100_000n]);
     expect(TransferStepSchema.parse(step)).toEqual(step);
+  });
+
+  it("EVM: the fee's tag names the rule that priced it, when given (#297)", () => {
+    const source = EVM_CHAINS.base;
+    const fee = (rule?: string) => {
+      const step = buildEvmFeeStep({
+        source,
+        feeAddress: FEE_ADDRESS,
+        fee: 100_000n,
+        ...(rule ? { rule } : {}),
+      });
+      if (step.tx.kind !== "evm") throw new Error("not evm");
+      return readAttribution(step.tx.data);
+    };
+    expect(fee("default")).toEqual(["xebra", "xebra:default"]);
+    expect(feeRuleIn(fee("rebalance-capped"))).toBe("rebalance-capped");
+    expect(fee()).toEqual(["xebra"]);
   });
 
   it("EVM: refuses a zero fee or a bad address", () => {

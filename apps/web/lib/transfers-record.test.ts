@@ -26,6 +26,7 @@ describe("the transfers record", () => {
           to: null,
           proof: "fee-payment",
           tagged: true,
+          feeRule: "default",
           amount: null,
           at: "2026-11-22T18:00:00Z",
           xebraFee: 0.0125,
@@ -37,10 +38,13 @@ describe("the transfers record", () => {
       transfers: 2,
       usdcSent: 1000,
       xebraFees: 0.058,
+      byCoin: { USDC: { transfers: 2, sent: 1000, xebraFees: 0.058 } },
       chains: 2,
       routes: 1,
     });
     expect(r?.transfers[0]?.tagged).toBe(true);
+    expect(r?.transfers[0]?.feeRule).toBe("default");
+    expect(r?.transfers[1]).not.toHaveProperty("feeRule");
     expect(r?.coverage).toEqual({});
   });
 
@@ -144,5 +148,59 @@ describe("the transfers record", () => {
     expect(recordResultFrom({ hello: 1 })).toEqual({ ok: false, reason: "malformed" });
     const ok = recordResultFrom({ updatedAt: "2026-11-22T17:00:00Z", transfers: [row()] });
     expect(ok.ok).toBe(true);
+  });
+});
+
+describe("a LayerZero row", () => {
+  const raw = (rows: unknown[]) => ({ updatedAt: "2026-12-22T00:00:00Z", transfers: rows });
+  const row = (over: Record<string, unknown>) => ({
+    id: "x",
+    source: "arbitrum",
+    to: "stellar",
+    proof: "layerzero",
+    sourceTx: "0xabc",
+    sourceTxUrl: "https://arbiscan.io/tx/0xabc",
+    at: "2026-12-22T00:00:00Z",
+    amount: 50,
+    xebraFee: 0.015,
+    circleFee: null,
+    ...over,
+  });
+
+  it("keeps its coin, and a row without one is USDC", () => {
+    const rec = parseRecord(
+      raw([row({ id: "a", coin: "USDT0" }), row({ id: "b", proof: "contract", coin: undefined })]),
+    );
+    expect(rec?.transfers.map((t) => [t.id, t.coin]).sort()).toEqual([
+      ["a", "USDT0"],
+      ["b", "USDC"],
+    ]);
+  });
+
+  it("never adds its amount to the USDC totals", () => {
+    const rec = parseRecord(
+      raw([
+        row({ id: "a", coin: "USDT0", amount: 50, xebraFee: 0.015 }),
+        row({ id: "b", proof: "contract", amount: 100, xebraFee: 0.02 }),
+      ]),
+    );
+    expect(rec?.totals.usdcSent).toBe(100);
+    expect(rec?.totals.xebraFees).toBe(0.02);
+    expect(rec?.totals.byCoin).toEqual({
+      USDT0: { transfers: 1, sent: 50, xebraFees: 0.015 },
+      USDC: { transfers: 1, sent: 100, xebraFees: 0.02 },
+    });
+  });
+
+  it("drops a row whose coin is not a plain ticker, rather than showing it or reading it as USDC", () => {
+    const rec = parseRecord(
+      raw([
+        row({ id: "a", coin: "<script>" }),
+        row({ id: "b", coin: "USD Coin!" }),
+        row({ id: "c" }),
+      ]),
+    );
+    expect(rec?.transfers.map((t) => t.id)).toEqual(["c"]);
+    expect(rec?.totals.usdcSent).toBe(50);
   });
 });

@@ -16,8 +16,20 @@ Each guide follows one transfer from the first API call to USDC arriving. They a
   <Card title="Send from an EVM chain" href="/docs/guides/send-from-evm">
     An approval when needed, then the burn, signed through any EIP-1193 wallet.
   </Card>
+  <Card title="Fund an Arc transfer from EURC" href="/docs/guides/fund-arc-from-eurc">
+    Swap EURC to USDC first, keep 0.05 USDC for Arc's gas, then quote with what arrived.
+  </Card>
+  <Card title="Send from Aptos" href="/docs/guides/send-from-aptos">
+    A burn and a fee transaction, signed in an Aptos wallet. Circle delivers, or Stellar finishes the mint.
+  </Card>
   <Card title="Sui to Stellar" href="/docs/guides/sui-to-stellar">
     A burn on Sui, then a mint on Stellar that you finish yourself.
+  </Card>
+  <Card title="Send into Sui" href="/docs/guides/send-into-sui">
+    Circle does not deliver to Sui: Xebra's relayer or the receiver finishes the mint.
+  </Card>
+  <Card title="Send to an exchange on Stellar" href="/docs/guides/send-to-an-exchange-on-stellar">
+    An M address as it is, a numeric memo turned into one, and why a text memo is refused.
   </Card>
   <Card title="Track a transfer" href="/docs/guides/track-a-transfer">
     Follow a burn to delivery with one call, or poll until it settles.

@@ -163,7 +163,7 @@ describe("Xebra's flat fee", () => {
     expect(solanaBurn).toHaveBeenCalledWith(
       expect.objectContaining({
         amount: 4_989_500n,
-        fee: { owner: FEES.solana, amount: 10_500n },
+        fee: { owner: FEES.solana, amount: 10_500n, rule: "default" },
       }),
     );
   });

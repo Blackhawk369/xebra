@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { CHECK_PENDING, CHECK_STEP } from "../../../components/bridge/progress-words";
 import { DonePass, MovingScreen, chainName } from "../../../components/bridge/send-ui";
 import { getDelivery } from "../../../lib/circle-status";
 import { type Stamp, receiptActions, stampFor } from "../receipt";
@@ -14,7 +15,7 @@ type Props = {
     sourceTxUrl: string;
     deliveryTxUrl: string | null;
   };
-  figures: { sent: string | null; fees: string | null; date: string };
+  figures: { sent: string | null; fees: string | null; date: string; arrival: string | null };
   /** The CCTP domain to ask Circle with, `"stellar"` for a Stellar burn, `null` when it cannot be asked. */
   domain: number | "stellar" | null;
   /** The claim page link, when it can finish this transfer. */
@@ -79,6 +80,7 @@ export function ReceiptView({ transfer: t, figures, domain, finish, shareUrl }: 
   ];
   const strip = [
     ...(figures.fees ? [{ label: "Fees", value: figures.fees }] : []),
+    ...(figures.arrival ? [{ label: "Arrival", value: figures.arrival }] : []),
     { label: "Date", value: figures.date },
   ];
 
@@ -115,7 +117,7 @@ export function ReceiptView({ transfer: t, figures, domain, finish, shareUrl }: 
     stamp === "checking"
       ? "Checking with Circle…"
       : stamp === "moving"
-        ? "Waiting for Circle"
+        ? CHECK_PENDING
         : stamp === "finish"
           ? "Circle could not deliver it. Anyone can finish it from their own wallet."
           : stamp === "signed"
@@ -130,7 +132,7 @@ export function ReceiptView({ transfer: t, figures, domain, finish, shareUrl }: 
       <MovingScreen
         title={title}
         lede={`${figures.sent ? `${figures.sent} ` : ""}from ${from}${to ? ` to ${to}` : ""}, sent ${figures.date}.`}
-        steps={["You approve", `Leaves ${from}`, "Circle confirms", "They get it"]}
+        steps={["You approve", `Leaves ${from}`, CHECK_STEP, "They get it"]}
         done={stamp === "finish" || stamp === "signed" ? 3 : 2}
         nowLine={nowLine}
         stuck="Your USDC is not lost. Once Circle signs a transfer, anyone can finish it from their own wallet; the claim page checks first and says so if it already arrived."

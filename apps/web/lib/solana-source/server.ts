@@ -6,7 +6,7 @@ import {
   SolanaBurnRefused,
   buildSolanaBurnTransaction,
 } from "@xebra/cctp-solana";
-import { type EvmChain, type FeePlan, XEBRA_TAG, formatUsdc6, planEvmFee } from "@xebra/sdk/core";
+import { type EvmChain, type FeePlan, formatUsdc6, planEvmFee, xebraCodes } from "@xebra/sdk/core";
 import { env } from "../env";
 import { irisBaseUrl, irisBudget, irisFetch } from "../server/iris";
 import {
@@ -109,8 +109,11 @@ export async function buildSolanaSourceBurn(p: {
   amount: bigint;
   target: SolanaBurnTarget;
   maxFee: bigint;
-  /** Xebra's flat fee, to `owner`'s USDC account in the same transaction as the burn. */
-  fee?: { owner: string; amount: bigint };
+  /**
+   * Xebra's flat fee, to `owner`'s USDC account in the same transaction as the burn. `rule`, the
+   * fee-table rule that priced it, is named in the memo.
+   */
+  fee?: { owner: string; amount: bigint; rule?: string };
   connection?: Connection;
 }): Promise<BuiltSolanaBurn> {
   let params: ReturnType<typeof solanaBurnParams>;
@@ -128,8 +131,8 @@ export async function buildSolanaSourceBurn(p: {
       owner: new PublicKey(p.sender),
       params,
       ...(p.fee ? { fee: { owner: new PublicKey(p.fee.owner), amount: p.fee.amount } } : {}),
-      // Public proof on chain that Xebra built this transfer.
-      memo: XEBRA_TAG,
+      // Public proof on chain that Xebra built this transfer, and which fee rule priced it.
+      memo: xebraCodes(p.fee?.rule).join(","),
     });
   } catch (err) {
     if (err instanceof InsufficientSolanaUsdcError) {

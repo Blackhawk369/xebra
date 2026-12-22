@@ -14,7 +14,7 @@ the mint can still be completed by anyone. The recipient and amount cannot be ch
 | Stage | What is happening | Usual timing |
 |---|---|---|
 | Sent from your wallet | The source chain records your transfer. | Usually seconds to a few minutes, depending on the chain. |
-| Waiting for Circle | Circle is checking the transfer and preparing its signed proof. | Usually a few minutes after the source chain confirms it. |
+| Being checked | Circle, the company behind USDC, is checking the transfer and preparing its signed proof. The screen says “Waiting for the check to finish”. | Usually a few minutes after the source chain confirms it. |
 | Sending to the other chain | Circle is minting USDC for the recipient. | Usually shortly after Circle's check; sometimes a few more minutes. |
 | Arrived | USDC has been minted on the destination chain. | The transfer is complete. |
 | Needs a claim | Circle checked the transfer, but automatic delivery did not finish. | You can complete it yourself; see [Needs a claim](#needs-a-claim). |
@@ -37,7 +37,7 @@ A wallet can show an error even if it already sent the transaction. Before tryin
 
 Never share your wallet's recovery phrase or private keys with anyone.
 
-## It says “Waiting for Circle”
+## It says “Waiting for the check to finish”
 
 This means Circle has not finished checking the transfer yet. It is normal for this to take a few
 minutes after the source chain confirms it. Keep the transaction hash and check again later.

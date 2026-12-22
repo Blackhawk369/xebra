@@ -22,6 +22,11 @@ export const STELLAR_USDC = {
   testnet: { code: "USDC", issuer: "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5" },
 } as const satisfies Record<string, StellarAsset>;
 
+/** USDT0 (LayerZero OFT) on Stellar mainnet (`docs/usdt0-layerzero.md`). */
+export const STELLAR_USDT0 = {
+  mainnet: { code: "USDT0", issuer: "GATISXX6BZ6NC7IKQBY37CJD4SOZL3CYZJWXEDG6JVIY4WBS6KXJHN6Q" },
+} as const satisfies Record<string, StellarAsset>;
+
 interface HorizonBalance {
   asset_type: string;
   asset_code?: string;

@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  MAX_MINE,
   MY_TRANSFERS_EVENT,
   type MyTransfer,
   mergeWithRecord,
@@ -24,6 +25,11 @@ import { useBeneficiaries } from "./use-beneficiaries";
  * is connected it asks for one; with none sent yet it says where they will show. Never examples.
  */
 const SHOWN = 4;
+
+/** Next visible row count when revealing more transfers in steps. */
+export function nextVisibleCount(current: number, total: number, step: number = SHOWN): number {
+  return Math.min(total, current + step);
+}
 const name = (c: string) => CHAIN_NAMES[c as Chain] ?? c;
 const short = (a: string) =>
   a.length > 13 ? `${a.slice(0, a.startsWith("0x") ? 6 : 4)}…${a.slice(-4)}` : a;
@@ -72,10 +78,22 @@ export function MyTransfers({
     };
   }, [connected]);
 
-  const rows = useMemo(
-    () => (all ? mergeWithRecord(all, record ?? [], senders, SHOWN) : []),
+  const [shown, setShown] = useState(SHOWN);
+  const [focusIndex, setFocusIndex] = useState<number | null>(null);
+  const rowRefs = useRef<Array<HTMLAnchorElement | null>>([]);
+
+  const allRows = useMemo(
+    () => (all ? mergeWithRecord(all, record ?? [], senders, MAX_MINE) : []),
     [all, record, senders],
   );
+  const rows = useMemo(() => allRows.slice(0, shown), [allRows, shown]);
+  const hasMore = shown < allRows.length;
+
+  useEffect(() => {
+    if (focusIndex === null) return;
+    rowRefs.current[focusIndex]?.focus();
+    setFocusIndex(null);
+  }, [focusIndex]);
 
   // Server render and first paint: nothing read yet, so nothing claimed.
   if (all === null) return null;
@@ -108,19 +126,50 @@ export function MyTransfers({
             <p>No transfers yet. What you send shows up here.</p>
           </div>
         ) : (
-          rows.map((t) =>
+          rows.map((t, i) =>
             t.href.startsWith("https://") ? (
-              <a key={t.tx} className="tx" href={t.href} target="_blank" rel="noopener noreferrer">
+              <a
+                key={t.tx}
+                ref={(el) => {
+                  rowRefs.current[i] = el;
+                }}
+                className="tx"
+                href={t.href}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
                 <Row t={t} done={t.arrived} to={nameFor(t)} />
               </a>
             ) : (
-              <Link key={t.tx} className="tx" href={t.href}>
+              <Link
+                key={t.tx}
+                ref={(el) => {
+                  rowRefs.current[i] = el;
+                }}
+                className="tx"
+                href={t.href}
+              >
                 <Row t={t} done={t.arrived} to={nameFor(t)} />
               </Link>
             ),
           )
         )}
       </div>
+      {hasMore && (
+        <div style={{ marginTop: 8, textAlign: "center" }}>
+          <button
+            type="button"
+            className="sm"
+            onClick={() => {
+              const firstNew = shown;
+              setShown((prev) => nextVisibleCount(prev, allRows.length));
+              setFocusIndex(firstNew);
+            }}
+          >
+            Show more ({allRows.length - shown} remaining)
+          </button>
+        </div>
+      )}
     </section>
   );
 }

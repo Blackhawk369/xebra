@@ -1,4 +1,5 @@
 import { familyOfChain, readBeneficiaries, remember, writeBeneficiaries } from "./beneficiaries";
+import { formatRelativeTime } from "./format-locale";
 import type { RecordedTransfer } from "./transfers-record";
 
 /**
@@ -129,21 +130,9 @@ export function noteArrived(tx: string): void {
   if (list.some((t) => same(t.tx, tx) && !t.arrived)) writeMine(markArrived(list, tx));
 }
 
-const DAY = 86_400_000;
-const dayOf = (ms: number) => {
-  const d = new Date(ms);
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-};
-
 /** "Just now", "3 min ago", "3 h ago", "Yesterday", then the date. */
-export function sentAgo(at: number, now: number = Date.now()): string {
-  const ms = now - at;
-  if (ms < 60_000) return "Just now";
-  if (ms < 3_600_000) return `${Math.floor(ms / 60_000)} min ago`;
-  const days = Math.round((dayOf(now) - dayOf(at)) / DAY);
-  if (days === 0) return `${Math.floor(ms / 3_600_000)} h ago`;
-  if (days === 1) return "Yesterday";
-  return new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+export function sentAgo(at: number, now: number = Date.now(), locale?: string): string {
+  return formatRelativeTime(at, now, locale);
 }
 
 const units = (n: number) => String(Math.round(n * 1e6) / 1e6);

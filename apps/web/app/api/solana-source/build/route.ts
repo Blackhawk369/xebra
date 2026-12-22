@@ -109,7 +109,7 @@ export async function POST(request: Request): Promise<Response> {
       amount: burn,
       target,
       maxFee,
-      fee: { owner: flat.address, amount: flat.fee },
+      fee: { owner: flat.address, amount: flat.fee, rule: flat.rule },
     });
     return Response.json({
       xebraFee: flat.fee.toString(),
