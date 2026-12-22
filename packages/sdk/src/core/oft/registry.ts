@@ -3,7 +3,9 @@
  *
  * Every address was read from mainnet on 21 Dec 2026: the Stellar contract's `peer(eid)` names the
  * EVM contract, and that contract's `peers(30600)` names the Stellar one back. A chain whose
- * contract does not point back is left out (USDT0 on Unichain, on that day). `pnpm --filter @xebra/sdk oft:verify`
+ * contract does not point back is left out (USDT0 on Unichain, on that day). Mantle, Berachain,
+ * Flare, Rootstock, MegaETH, Conflux, Stable and Tempo are USDT0 chains that the app has no other
+ * route to; Tempo's token is a protocol-level contract and was only read, never sent from. `pnpm --filter @xebra/sdk oft:verify`
  * repeats the check.
  */
 
@@ -21,6 +23,14 @@ export const LZ_EIDS = {
   plasma: 30383,
   xlayer: 30274,
   morph: 30322,
+  mantle: 30181,
+  berachain: 30362,
+  flare: 30295,
+  rootstock: 30333,
+  megaeth: 30398,
+  conflux: 30212,
+  stable: 30396,
+  tempo: 30410,
 } as const;
 
 export type OftChain = keyof typeof LZ_EIDS;
@@ -113,6 +123,54 @@ export const OFT_DEPLOYMENTS: Record<OftCoin, Partial<Record<OftChain, OftDeploy
       token: "0xe7cd86e13AC4309349F30B3435a9d337750fC82D",
       decimals: 6,
       approvalRequired: false,
+    },
+    mantle: {
+      oft: "0xcb768e263FB1C62214E7cab4AA8d036D76dc59CC",
+      token: "0x779Ded0c9e1022225f8E0630b35a9b54bE713736",
+      decimals: 6,
+      approvalRequired: false,
+    },
+    berachain: {
+      oft: "0x3Dc96399109df5ceb2C226664A086140bD0379cB",
+      token: "0x779Ded0c9e1022225f8E0630b35a9b54bE713736",
+      decimals: 6,
+      approvalRequired: false,
+    },
+    flare: {
+      oft: "0x567287d2A9829215a37e3B88843d32f9221E7588",
+      token: "0xe7cd86e13AC4309349F30B3435a9d337750fC82D",
+      decimals: 6,
+      approvalRequired: false,
+    },
+    rootstock: {
+      oft: "0x1a594d5d5d1c426281C1064B07f23F57B2716B61",
+      token: "0x779Ded0c9e1022225f8E0630b35a9b54bE713736",
+      decimals: 6,
+      approvalRequired: false,
+    },
+    megaeth: {
+      oft: "0x9151434b16b9763660705744891fA906F660EcC5",
+      token: "0xB8CE59FC3717ada4C02eaDF9682A9e934F625ebb",
+      decimals: 6,
+      approvalRequired: false,
+    },
+    conflux: {
+      oft: "0xC57efa1c7113D98BdA6F9f249471704Ece5dd84A",
+      token: "0xaf37E8B6C9ED7f6318979f56Fc287d76c30847ff",
+      decimals: 6,
+      approvalRequired: false,
+    },
+    stable: {
+      oft: "0xedaba024be4d87974d5aB11C6Dd586963CcCB027",
+      token: "0x779Ded0c9e1022225f8E0630b35a9b54bE713736",
+      decimals: 6,
+      approvalRequired: false,
+    },
+    tempo: {
+      oft: "0xaf37E8B6C9ED7f6318979f56Fc287d76c30847ff",
+      token: "0x20C00000000000000000000014f22CA97301EB73",
+      decimals: 6,
+      approvalRequired: true,
     },
   },
   PYUSD: {

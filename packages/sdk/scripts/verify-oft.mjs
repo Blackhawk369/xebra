@@ -22,6 +22,18 @@ async function stellar(contract, method, ...args) {
   return sdk.scValToNative(sim.result.retval);
 }
 
+// Chains the app has no other route to, so no entry in EVM_CHAINS: public RPCs to read them with.
+const RPC = {
+  mantle: "https://rpc.mantle.xyz",
+  berachain: "https://berachain-rpc.publicnode.com",
+  flare: "https://rpc.ankr.com/flare",
+  rootstock: "https://public-node.rsk.co",
+  megaeth: "https://mainnet.megaeth.com/rpc",
+  conflux: "https://evm.confluxrpc.com",
+  stable: "https://rpc.stable.xyz",
+  tempo: "https://rpc.mainnet.tempo.xyz",
+};
+
 const abi = parseAbi([
   "function peers(uint32) view returns (bytes32)",
   "function token() view returns (address)",
@@ -48,7 +60,7 @@ for (const [coin, chains] of Object.entries(OFT_DEPLOYMENTS)) {
       peer ? getAddress(`0x${Buffer.from(peer).toString("hex").slice(-40)}`) : "no peer",
       d.oft,
     );
-    const client = createPublicClient({ transport: http(EVM_CHAINS[chain].rpcUrl) });
+    const client = createPublicClient({ transport: http(EVM_CHAINS[chain]?.rpcUrl ?? RPC[chain]) });
     const read = (address, functionName, args) =>
       client.readContract({ address, abi, functionName, args });
     check(`${coin} ${chain} peer back`, await read(d.oft, "peers", [LZ_EIDS.stellar]), homeBytes);

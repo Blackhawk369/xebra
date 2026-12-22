@@ -88,6 +88,14 @@ export const CHAIN_ALIASES: Readonly<Record<string, readonly string[]>> = {
   morph: ["eth"],
   pharos: ["pharos"],
   ink: ["eth"],
+  mantle: ["mnt"],
+  berachain: ["bera"],
+  flare: ["flr"],
+  rootstock: ["rsk", "rbtc", "btc"],
+  megaeth: ["mega"],
+  conflux: ["cfx"],
+  stable: ["stable"],
+  tempo: ["tempo"],
 };
 
 export interface ChainGroup {

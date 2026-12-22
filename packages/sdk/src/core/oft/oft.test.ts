@@ -27,6 +27,21 @@ describe("routes", () => {
     expect(code(() => oftRoute("PYUSD", "stellar", "arbitrum"))).toBe("no_route");
   });
 
+  it("offers USDT0 to the eight chains that only LayerZero reaches", () => {
+    for (const chain of [
+      "mantle",
+      "berachain",
+      "flare",
+      "rootstock",
+      "megaeth",
+      "conflux",
+      "stable",
+      "tempo",
+    ] as const) {
+      expect(oftCoins("stellar", chain), chain).toEqual(["USDT0"]);
+    }
+  });
+
   it("has a Stellar end for every coin", () => {
     for (const chains of Object.values(OFT_DEPLOYMENTS)) expect(chains.stellar).toBeDefined();
   });

@@ -72,7 +72,7 @@ Leave these strings verbatim in every language (exact spelling and capitalizatio
   `Stellar`, `Sui`, `Aptos`, `Solana`, `Arc`, `Ethereum`, `Base`, `Arbitrum`, `OP Mainnet`,
   `Polygon`, `Avalanche`, `Unichain`, `Codex`, `Sonic`, `World Chain`, `Monad`, `Sei`, `XDC`,
   `HyperEVM`, `Hyperliquid`, `Linea`, `Plume`, `EDGE`, `Cronos`, `Plasma`, `X Layer`, `Injective`,
-  `Morph`, `Pharos`, `Ink`, and `NEAR`
+  `Morph`, `Pharos`, `Ink`, `Mantle`, `Berachain`, `Flare`, `Rootstock`, `MegaETH`, `Conflux`, `Stable`, `Tempo`, and `NEAR`
 - **Wallet names** (from `apps/web/lib/wallets/` and `apps/web/lib/seo/faq.ts`, plus any wallet
   name announced dynamically by EIP-6963, Wallet Standard, or AIP-62):
   - Stellar: `Freighter`, `LOBSTR`, `Veil`
